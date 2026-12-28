@@ -200,6 +200,13 @@ Proposed to match QtVP: Qt 6.8.3, CMake, C++17, GPL v3, Windows and Linux, `.ui`
 - Internal format: 44.1 kHz mono float.
 - Decode with Qt Multimedia. OGG writing needs libvorbis; confirm before relying on Qt's encoder.
 
+## Current state
+
+- Phase 1 is done; the user confirmed it builds. Window with File, Tools, and Help menus, Options dialog (theme, default dark), release workflow.
+- The icon is a placeholder drawn by script.
+- The release workflow runs on version tags or by hand, as in QtVP. Neither run has happened yet. QtVP's Knossos job is left out until QtVox is ready to be listed.
+- Qt Multimedia is not linked yet. Add it to `CMakeLists.txt`, the workflow, and the README when phase 2 needs it.
+
 ## Phases
 
 1. **Scaffold.** CMake project, empty main window, theme, CI.

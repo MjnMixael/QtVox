@@ -1,0 +1,179 @@
+name: Release
+
+# Build QtVox for Windows and Linux and publish binaries to a GitHub Release
+# when a version tag (e.g. V1.2.3) is pushed.
+on:
+  push:
+    tags:
+      - 'V*'
+      - 'v*'
+      - 'Version_*'
+  # Manual dry-run from the Actions tab: builds both OSes and uploads artifacts,
+  # but only publishes a Release on a real tag.
+  workflow_dispatch:
+
+permissions:
+  contents: write   # required to create the Release and upload assets
+
+jobs:
+  build:
+    name: Build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            qt_host: windows
+            qt_arch: win64_msvc2022_64
+          - os: ubuntu-latest
+            qt_host: linux
+            qt_arch: linux_gcc_64
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Install Qt 6.8.3
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          host: ${{ matrix.qt_host }}
+          target: desktop
+          arch: ${{ matrix.qt_arch }}
+          cache: true
+
+      # ---- Windows -------------------------------------------------------
+      - name: Set up MSVC (Windows)
+        if: runner.os == 'Windows'
+        uses: TheMrMilchmann/setup-msvc-dev@v4
+        with:
+          arch: x64
+
+      - name: Configure & build (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR"
+          cmake --build build --parallel
+
+      - name: Package with windeployqt (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $name = if ($env:GITHUB_REF_NAME) { $env:GITHUB_REF_NAME } else { "dev" }
+          $staging = "dist\QtVox"
+          New-Item -ItemType Directory -Force -Path $staging | Out-Null
+          Copy-Item "build\QtVox.exe" $staging
+          & "$env:QT_ROOT_DIR\bin\windeployqt.exe" `
+            --release --no-translations --compiler-runtime `
+            "$staging\QtVox.exe"
+          Copy-Item "README.md","LICENSE" $staging -ErrorAction SilentlyContinue
+          $zip = "QtVox-$name-win64.zip"
+          Compress-Archive -Path "dist\QtVox\*" -DestinationPath $zip -Force
+          "ASSET=$zip" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Upload build artifact (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v6
+        with:
+          name: QtVox-win64
+          path: ${{ env.ASSET }}
+
+      # ---- Linux ---------------------------------------------------------
+      - name: Install Linux build and Qt xcb deps
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          # ninja for the build; libgl + libxcb-* for the Qt 'xcb' platform
+          # plugin.
+          sudo apt-get install -y \
+            ninja-build \
+            libgl1-mesa-dev libxkbcommon-dev \
+            libxcb1-dev libxcb-cursor0 libxcb-icccm4 libxcb-image0 \
+            libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 \
+            libxcb-shape0 libxcb-xinerama0 libxcb-util1
+
+      - name: Configure & build (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR"
+          cmake --build build --parallel
+
+      - name: Package AppImage (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          name="${GITHUB_REF_NAME:-dev}"
+          appdir="$PWD/AppDir"
+          mkdir -p "$appdir/usr/bin" \
+                   "$appdir/usr/share/applications" \
+                   "$appdir/usr/share/icons/hicolor/256x256/apps"
+          cp build/QtVox "$appdir/usr/bin/QtVox"
+          cp packaging/QtVox.png "$appdir/usr/share/icons/hicolor/256x256/apps/QtVox.png"
+          {
+            echo "[Desktop Entry]"
+            echo "Type=Application"
+            echo "Name=QtVox"
+            echo "Comment=Voice line processor and generator for FreeSpace Open"
+            echo "Exec=QtVox"
+            echo "Icon=QtVox"
+            echo "Categories=Utility;"
+            echo "Terminal=false"
+          } > "$appdir/usr/share/applications/QtVox.desktop"
+
+          curl -fL -o linuxdeploy \
+            https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+          curl -fL -o linuxdeploy-plugin-qt \
+            https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
+          chmod +x linuxdeploy linuxdeploy-plugin-qt
+          export PATH="$PWD:$PATH"
+
+          # Runners lack FUSE; run the AppImage tools by extracting instead.
+          export APPIMAGE_EXTRACT_AND_RUN=1
+          export QMAKE="$QT_ROOT_DIR/bin/qmake"
+          ./linuxdeploy --appdir "$appdir" --plugin qt --output appimage
+
+          built="$(ls -1 QtVox*.AppImage | head -n1)"
+          appimage="QtVox-${name}-x86_64.AppImage"
+          if [ "$built" != "$appimage" ]; then mv "$built" "$appimage"; fi
+
+          # Knossos Linux package: a zip of the self-contained bundle. linuxdeploy
+          # populated AppDir with the binary + bundled Qt and wrote qt.conf, so
+          # usr/bin/QtVox finds its plugins without FUSE. -y keeps the symlinks.
+          knzip="QtVox-${name}-linux-x86_64.zip"
+          ( cd "$appdir" && zip -ryq "$GITHUB_WORKSPACE/$knzip" . )
+
+          echo "APPIMAGE=$appimage" >> "$GITHUB_ENV"
+          echo "KNZIP=$knzip" >> "$GITHUB_ENV"
+
+      - name: Upload build artifacts (Linux)
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v6
+        with:
+          name: QtVox-linux
+          path: |
+            ${{ env.APPIMAGE }}
+            ${{ env.KNZIP }}
+
+  # Publish both OS assets to the Release, but only on a real tag.
+  release:
+    name: Publish Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all build artifacts
+        uses: actions/download-artifact@v7
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Publish to Release
+        uses: softprops/action-gh-release@v3
+        with:
+          files: dist/**
+          draft: false
+          prerelease: false
+          generate_release_notes: true

@@ -1,5 +1,9 @@
 <br />
 <div align="center">
+  <a href="https://github.com/MjnMixael/QtVox">
+    <img src="QtVox/Resources/icon.png" alt="Logo" width="80" height="80">
+  </a>
+
   <h3 align="center">QtVox</h3>
 
   <p align="center">
@@ -22,6 +26,33 @@ QtVox is a Qt-based tool for making FreeSpace Open voice files. It takes recorde
 - Batch processing and export
 - Shareable presets, species, and snippet packs for other mods
 - Cross-platform (Windows/Linux)
+
+## Building
+
+QtVox builds with CMake and Qt 6.8.3 (Core, Gui, Widgets) on Windows (MSVC) and Linux (GCC/Clang).
+
+### Requirements
+
+- CMake 3.21+
+- Qt 6.8.3
+- A C++17 compiler: MSVC (Visual Studio 2026) on Windows, GCC or Clang on Linux
+
+### Visual Studio 2026
+
+Generate the solution against your Qt install, then open it:
+
+```bash
+cmake -S . -B build/vs2026 -G "Visual Studio 18 2026" -A x64 -DCMAKE_PREFIX_PATH=C:/Qt6/6.8.3/msvc2022_64
+```
+
+Open `build\vs2026\QtVox.slnx` and build/run with F5. Alternatively, use **File > Open > Folder** on the repo root; VS reads `CMakePresets.json` directly.
+
+### Command line (Linux or Windows)
+
+```bash
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=/path/to/Qt/6.8.3/gcc_64
+cmake --build build
+```
 
 ## Credits
 
