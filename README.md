@@ -35,6 +35,7 @@ QtVox builds with CMake and Qt 6.8.3 (Core, Gui, Widgets) on Windows (MSVC) and 
 
 - CMake 3.21+
 - Qt 6.8.3
+- Git, and an internet connection the first time CMake runs (it downloads Ogg and Vorbis)
 - A C++17 compiler: MSVC (Visual Studio 2026) on Windows, GCC or Clang on Linux
 
 ### Visual Studio 2026
@@ -53,6 +54,11 @@ Open `build\vs2026\QtVox.slnx` and build/run with F5. Alternatively, use **File 
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=/path/to/Qt/6.8.3/gcc_64
 cmake --build build
 ```
+
+## Dependencies
+
+- **[libogg](https://github.com/xiph/ogg)** 1.3.5 and **[libvorbis](https://github.com/xiph/vorbis)** 1.3.7: OGG Vorbis reading and writing. BSD 3-Clause.
+- **[dr_libs](https://github.com/mackron/dr_libs)**: WAV, MP3, and FLAC reading. Public domain or MIT-0.
 
 ## Credits
 

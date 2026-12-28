@@ -148,23 +148,22 @@ Exclude from auto-fill by default, still usable by hand: the 7 clips over 2.5 s 
 
 ### Radio effect
 
-Decoded from the first track of the reference `VoiceMessages.veg`. The plugin names are blank in that file; they were identified by plugin ID.
+The Vegas chain is on the first track of the reference `VoiceMessages.veg`. The plugin names are blank in that file; they were identified by plugin ID. Vegas defines EQ widths and curves its own way, so the decoded numbers were only a starting point. The preset uses values fitted to the raw/finished pairs:
 
 | Stage | Setting |
 |---|---|
-| Low shelf | -25 dB at 271 Hz |
-| Peak | +17.4 dB at 1818 Hz, 0.6 octave |
-| Peak | +7.9 dB at 3960 Hz, 1.3 octaves |
-| Distortion curve (in, out dB) | (-84,-84) (-42,-66) (-18,-18) (0,-8) |
+| Low shelf | -32.8 dB at 261.6 Hz |
+| Peak | +12.6 dB at 1808.5 Hz, 1.45 octaves |
+| Peak | +5.39 dB at 3536.8 Hz, 1.75 octaves |
+| Distortion curve (in, out dB) | (-63.8,-76.2) (-45.8,-59.6) (-33.8,-41) (-21.8,-24.7) (-9.8,-16.2) (2.2,-5.5) |
 
-- The EQ is checked: against the raw/finished pairs, median correlation rose from 0.65 to 0.90, with 1.7 dB rms tone error from 125 Hz to 10 kHz.
-- The distortion is **not** confirmed. Adding it as decoded did not improve the match. Tune it by ear and against the pairs.
-- An apparent bypass flag beside each plugin suggests the pitch shift and ExpressFX stages were off. Inferred, not proven.
+- A prototype of the full chain (EQ, distortion, trim, normalize) matches all 14 finished lines at 0.98 to 0.99 correlation. On half-second pieces of files left out of the fit, the match was 0.98, against 0.90 with the decoded numbers.
+- Decoded values, for reference: shelf -25 dB at 271 Hz, peaks +17.4 dB at 1818 Hz and +7.9 dB at 3960 Hz, curve (-84,-84) (-42,-66) (-18,-18) (0,-8).
 
 ### Radio wrapper
 
 - Intro `MsgIntro.wav` and outro `MsgOutro.wav` go on after normalizing, so they are not changed by it. Both match finished files exactly.
-- The outro in the reference folder is the `E:\Misc` one with about 0.1 s of near silence in front. Use the reference copy.
+- The outro in the reference folder is the `E:\Misc` one with about 0.1 s of near silence in front. Use the reference copy: most finished lines have a pause like that before the beep.
 - Static is optional and off by default. `Static.wav` was detected in 12 of 256 sampled in-mission lines. Fainter static could have been missed.
 
 ### Vasudan
@@ -172,10 +171,19 @@ Decoded from the first track of the reference `VoiceMessages.veg`. The plugin na
 - Ring modulation of the full mix: multiply by a 105 Hz sine at 0.8 amplitude.
 - `ZodSpeech.veg` has two effect chains (EQ plus distortion). Which track each belongs to is not worked out yet, and none of this has been compared with finished Vasudan lines.
 
+### Limiter (later)
+
+- An optional stage, off in the built-in presets so BtA lines still match. Mods can turn it on, or duplicate a BtA preset and add it.
+- Holds peaks under a ceiling (default -1 dB) with a few milliseconds of look-ahead, so loud lines stay loud without the game clipping them. Settings: ceiling and release time.
+- Goes after normalize and before the clips stage, so it does not change the beeps.
+- Show a line's peak level in the app, with a mark when it will clip in game, so people can tell when they want it.
+
 ### Trim and loudness
 
 - Trim silence below -48 dB.
-- ReplayGain normalize: the macros use +5 for Standard and +15 for Radio. The Vasudan Standard macro does not normalize; confirm by measuring finished files.
+- Finished Radio lines peak well above full scale (up to 3.4 times), so the game clips them. Match that by default.
+- All 161 finished files sampled are OGG quality 10 (240 kbps mono), so that is the export default.
+- ReplayGain normalize: the macros use +5 for Standard and +15 for Radio. `Dsp::loudnessDb` follows the Audacity plugin's math, and all 14 finished Radio lines measure at the level it predicts (-10.6 dB). The Vasudan Standard macro does not normalize; confirm by measuring finished files.
 - The old Radio macros cut 0.246 s and 0.146 s off the ends to remove intro and outro clips already added in Vegas. QtVox adds them once, so it does not need this.
 
 ## TTS
@@ -198,14 +206,17 @@ Proposed to match QtVP: Qt 6.8.3, CMake, C++17, GPL v3, Windows and Linux, `.ui`
 
 - Audio processing goes in its own library with no widgets, so tests and batch export can use it directly.
 - Internal format: 44.1 kHz mono float.
-- Decode with Qt Multimedia. OGG writing needs libvorbis; confirm before relying on Qt's encoder.
+- Decoding: dr_libs (WAV, MP3, FLAC) and libvorbis (OGG), all from memory, so no event loop is needed. CMake fetches libogg 1.3.5 and libvorbis 1.3.7 from Xiph on the first configure.
 
 ## Current state
 
 - Phase 1 is done; the user confirmed it builds. Window with File, Tools, and Help menus, Options dialog (theme, default dark), release workflow.
 - The icon is a placeholder drawn by script.
 - The release workflow runs on version tags or by hand, as in QtVP. Neither run has happened yet. QtVP's Knossos job is left out until QtVox is ready to be listed.
-- Qt Multimedia is not linked yet. Add it to `CMakeLists.txt`, the workflow, and the README when phase 2 needs it.
+- Phase 2 is done: it builds on Windows, and all 14 raw/finished pairs pass (speech 0.982 to 0.991, beeps 1.000). The Linux build is untested. `QtVox\Audio` is the `QtVoxAudio` library: `AudioFile` (load and save), `Dsp` (EQ, curve, trim, loudness), `Preset` (ordered stages, JSON, the two Terran built-ins). Nothing in the app window uses it yet.
+- `QtVoxCheck <raw folder> <finished folder> [output folder]` runs Terran Radio over the raw takes, exports them, and compares speech and beeps separately. A line fails under 0.95 for speech or 0.99 for either beep. Not shipped.
+- Terran Standard follows the macro but has no raw/finished pairs to check against.
+- Qt Multimedia is not linked yet. Add it to `CMakeLists.txt`, the workflow, and the README when phase 3 needs playback.
 
 ## Phases
 
@@ -215,7 +226,7 @@ Proposed to match QtVP: Qt 6.8.3, CMake, C++17, GPL v3, Windows and Linux, `.ui`
 4. **Script import.** FRED scripts, CSV, review table, matching recordings.
 5. **Vasudan.** Ring modulation and effect chains, snippet library, auto-placement, then the timeline editor. Compare with finished Vasudan lines.
 6. **TTS.** Voice audition first, then integration, text cleanup, and pronunciation list.
-7. **Configuration UI.** Preset, species profile, and snippet pack editors, import and export. The data model exists from phase 2.
+7. **Configuration UI.** Preset, species profile, and snippet pack editors, import and export. Add the optional limiter stage here. The data model exists from phase 2.
 8. **Polish and release.**
 
 ## Open questions
