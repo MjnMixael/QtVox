@@ -2,53 +2,793 @@
 #include "ui_MainWindow.h"
 
 #include <QApplication>
+#include <QAudioOutput>
+#include <QBuffer>
 #include <QCloseEvent>
+#include <QDesktopServices>
+#include <QDir>
+#include <QDragEnterEvent>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QHeaderView>
+#include <QMediaPlayer>
+#include <QMenu>
 #include <QMessageBox>
+#include <QMimeData>
+#include <QProgressDialog>
+#include <QPushButton>
 #include <QSettings>
+#include <QShortcut>
+#include <QStyle>
+#include <QTimer>
+#include <QUrl>
+#include <QtConcurrentMap>
+#include <QtConcurrentRun>
 
+#include <algorithm>
+#include <numeric>
+
+#include "Audio/AudioFile.h"
+#include "Models/LineListModel.h"
+#include "Widgets/ChoiceDelegate.h"
 #include "Windows/OptionsDialog.h"
+#include "Windows/ProjectSettingsDialog.h"
+
+namespace {
+
+constexpr int MaxRecentFiles = 10;
+constexpr int MaxErrorsShown = 15;
+
+const QStringList& audioExtensions()
+{
+    static const QStringList list{ "wav", "ogg", "mp3", "flac" };
+    return list;
+}
+
+QString audioFilter()
+{
+    return MainWindow::tr("Audio files (*.wav *.ogg *.mp3 *.flac);;All files (*)");
+}
+
+QString projectFilter()
+{
+    return MainWindow::tr("QtVox projects (*.qtvox)");
+}
+
+bool isProject(const QString& path)
+{
+    return path.endsWith(".qtvox", Qt::CaseInsensitive);
+}
+
+bool isAudio(const QString& path)
+{
+    return audioExtensions().contains(QFileInfo(path).suffix().toLower());
+}
+
+// FreeSpace voice folders say which treatment belongs in them
+Treatment suggestTreatment(const QString& path)
+{
+    const QString folder = QFileInfo(path).absoluteDir().dirName().toLower();
+    const bool standard = folder == "briefing" || folder == "debriefing" || folder == "command_briefings";
+    return standard ? Treatment::Standard : Treatment::Radio;
+}
+
+QStringList localPaths(const QMimeData* mime)
+{
+    QStringList paths;
+    const QList<QUrl> urls = mime->urls();
+    for (const QUrl& url : urls) {
+        const QString path = url.toLocalFile();
+        if (isAudio(path) || isProject(path))
+            paths.append(path);
+    }
+    return paths;
+}
+
+} // namespace
 
 MainWindow::MainWindow(QWidget* parent)
     : QMainWindow(parent)
     , ui(new Ui::MainWindow)
+    , m_model(new LineListModel(this))
+    , m_recentMenu(new QMenu(tr("&Recent Projects"), this))
+    , m_previewTimer(new QTimer(this))
 {
     ui->setupUi(this);
+    ui->menuFile->insertMenu(ui->actionSave, m_recentMenu);
+    ui->mainSplitter->setStretchFactor(0, 1);
+    ui->mainSplitter->setStretchFactor(1, 0);
 
+    // Holding an arrow key should not start a preview for every line passed
+    m_previewTimer->setSingleShot(true);
+    m_previewTimer->setInterval(120);
+
+    setupIcons();
+    setupTable();
     setupConnections();
     restoreLayout();
+    updateRecentMenu();
+    projectReplaced(QString());
 
     statusBar()->showMessage(tr("Ready"));
 }
 
 MainWindow::~MainWindow()
 {
+    if (m_exportCancel)
+        *m_exportCancel = true;
+    m_exportWatcher.waitForFinished();
+    m_previewWatcher.waitForFinished();
     delete ui;
+}
+
+void MainWindow::openProject(const QString& path)
+{
+    if (!maybeSave())
+        return;
+    QString error;
+    if (!m_project.load(path, &error)) {
+        removeRecentFile(path);
+        QMessageBox::warning(this, tr("Open Project"), error);
+        return;
+    }
+    projectReplaced(path);
+    addRecentFile(path);
+    statusBar()->showMessage(tr("Opened %n line(s)", nullptr, int(m_project.lines.size())));
+}
+
+void MainWindow::addAudioFiles(const QStringList& paths)
+{
+    std::vector<Line> lines;
+    for (const QString& path : paths) {
+        Line line;
+        line.fileName = QFileInfo(path).completeBaseName();
+        line.audioPath = QDir::cleanPath(QFileInfo(path).absoluteFilePath());
+        line.treatment = suggestTreatment(path);
+        lines.push_back(line);
+    }
+    if (lines.empty())
+        return;
+    const int first = m_model->rowCount();
+    m_model->addLines(std::move(lines));
+    ui->lineTable->selectRow(first);
+    statusBar()->showMessage(tr("Added %n line(s)", nullptr, int(paths.size())));
+}
+
+void MainWindow::exportRows(const QList<int>& rows, LineExport::Existing existing)
+{
+    if (rows.isEmpty() || m_exportWatcher.isRunning())
+        return;
+
+    const LineExport::Plan plan = LineExport::plan(m_project, rows, existing);
+    m_exportErrors.clear();
+    m_exported = 0;
+    m_exportSkipped = plan.skipped;
+    for (const ExportResult& failure : plan.failures) {
+        const auto line = std::find_if(m_project.lines.begin(), m_project.lines.end(),
+            [&failure](const Line& l) { return l.id == failure.lineId; });
+        m_exportErrors.append(tr("%1: %2").arg(line->fileName, failure.error));
+        m_model->applyResult(failure);
+    }
+
+    if (!plan.jobs.isEmpty() && !QDir().mkpath(m_project.exportSettings.folder)) {
+        QMessageBox::warning(this, tr("Export"), tr("Cannot create the folder %1.")
+            .arg(QDir::toNativeSeparators(m_project.exportSettings.folder)));
+        emit exportFinished();
+        return;
+    }
+
+    m_exportProgress = new QProgressDialog(tr("Exporting..."), tr("Cancel"), 0, int(plan.jobs.size()), this);
+    m_exportProgress->setWindowTitle(tr("Export"));
+    m_exportProgress->setWindowModality(Qt::WindowModal);
+    m_exportProgress->setMinimumDuration(300);
+    m_exportProgress->setAutoClose(false);
+    m_exportProgress->setAutoReset(false);
+
+    // QFuture's own cancel drops the results of lines still being written, which would
+    // leave files on disk that the project does not know about. Skip what is left instead.
+    m_exportCancel = std::make_shared<std::atomic_bool>(false);
+    connect(m_exportProgress, &QProgressDialog::canceled, this, [this] { *m_exportCancel = true; });
+
+    m_exportWatcher.setFuture(QtConcurrent::mapped(plan.jobs, [cancel = m_exportCancel](const ExportJob& job) {
+        if (*cancel) {
+            ExportResult result;
+            result.lineId = job.lineId;
+            return result;
+        }
+        return LineExport::run(job);
+    }));
+    updateActions();
 }
 
 void MainWindow::closeEvent(QCloseEvent* event)
 {
+    if (m_exportWatcher.isRunning() || !maybeSave()) {
+        event->ignore();
+        return;
+    }
+    stopPlayback();
     saveLayout();
     event->accept();
 }
 
+void MainWindow::changeEvent(QEvent* event)
+{
+    // Files may have been changed or deleted in another app
+    if (event->type() == QEvent::ActivationChange && isActiveWindow())
+        m_model->refreshStatus();
+    QMainWindow::changeEvent(event);
+}
+
+void MainWindow::dragEnterEvent(QDragEnterEvent* event)
+{
+    if (!localPaths(event->mimeData()).isEmpty())
+        event->acceptProposedAction();
+}
+
+void MainWindow::dropEvent(QDropEvent* event)
+{
+    const QStringList paths = localPaths(event->mimeData());
+    event->acceptProposedAction();
+    const auto project = std::find_if(paths.begin(), paths.end(), isProject);
+    if (project != paths.end())
+        openProject(*project);
+    else
+        addAudioFiles(paths);
+}
+
+void MainWindow::setupIcons()
+{
+    QStyle* s = style();
+    ui->actionNew->setIcon(s->standardIcon(QStyle::SP_FileIcon));
+    ui->actionOpen->setIcon(s->standardIcon(QStyle::SP_DialogOpenButton));
+    ui->actionSave->setIcon(s->standardIcon(QStyle::SP_DialogSaveButton));
+    ui->actionAddAudio->setIcon(s->standardIcon(QStyle::SP_MediaVolume));
+    ui->actionExportSelected->setIcon(s->standardIcon(QStyle::SP_DialogApplyButton));
+    ui->actionExportAll->setIcon(s->standardIcon(QStyle::SP_DialogApplyButton));
+    ui->playButton->setIcon(s->standardIcon(QStyle::SP_MediaPlay));
+    ui->stopButton->setIcon(s->standardIcon(QStyle::SP_MediaStop));
+}
+
+void MainWindow::setupTable()
+{
+    ui->lineTable->setModel(m_model);
+    ui->lineTable->setItemDelegate(new ChoiceDelegate(this));
+    QHeaderView* header = ui->lineTable->horizontalHeader();
+    header->setSectionResizeMode(LineListModel::Text, QHeaderView::Stretch);
+    header->resizeSection(LineListModel::FileName, 220);
+    header->resizeSection(LineListModel::Species, 90);
+    header->resizeSection(LineListModel::TreatmentColumn, 90);
+    header->resizeSection(LineListModel::Audio, 200);
+    header->resizeSection(LineListModel::Status, 150);
+    ui->lineTable->verticalHeader()->setDefaultSectionSize(ui->lineTable->fontMetrics().height() + 10);
+}
+
 void MainWindow::setupConnections()
 {
+    connect(ui->actionNew, &QAction::triggered, this, &MainWindow::newProject);
+    connect(ui->actionOpen, &QAction::triggered, this, &MainWindow::onOpen);
+    connect(ui->actionSave, &QAction::triggered, this, &MainWindow::save);
+    connect(ui->actionSaveAs, &QAction::triggered, this, &MainWindow::saveAs);
     connect(ui->actionExit, &QAction::triggered, this, &QWidget::close);
+
+    connect(ui->actionAddAudio, &QAction::triggered, this, &MainWindow::onAddAudio);
+    connect(ui->actionAddLine, &QAction::triggered, this, &MainWindow::onAddLine);
+    connect(ui->actionSetAudio, &QAction::triggered, this, &MainWindow::onSetAudio);
+    connect(ui->actionRadio, &QAction::triggered, this,
+        [this] { m_model->setTreatment(selectedRows(), Treatment::Radio); });
+    connect(ui->actionStandard, &QAction::triggered, this,
+        [this] { m_model->setTreatment(selectedRows(), Treatment::Standard); });
+    connect(ui->actionRemove, &QAction::triggered, this, &MainWindow::onRemove);
+
+    connect(ui->actionExportSelected, &QAction::triggered, this, [this] { onExport(selectedRows()); });
+    connect(ui->actionExportAll, &QAction::triggered, this, [this] { onExport(allRows()); });
+    connect(ui->actionOpenFolder, &QAction::triggered, this, &MainWindow::onOpenFolder);
+    connect(ui->actionProjectSettings, &QAction::triggered, this, &MainWindow::onProjectSettings);
+
     connect(ui->actionOptions, &QAction::triggered, this, &MainWindow::onOptions);
     connect(ui->actionAbout, &QAction::triggered, this, &MainWindow::onAbout);
     connect(ui->actionAboutQt, &QAction::triggered, qApp, &QApplication::aboutQt);
+
+    connect(m_model, &LineListModel::edited, this, [this] { setModified(true); });
+    connect(m_model, &QAbstractItemModel::rowsInserted, this, &MainWindow::updateActions);
+    connect(m_model, &QAbstractItemModel::rowsRemoved, this, &MainWindow::updateActions);
+    connect(m_model, &QAbstractItemModel::dataChanged, this,
+        [this] {
+            // Exporting or editing the text should not interrupt playback
+            if (previewSource() != m_previewSource)
+                updatePreview();
+        });
+    connect(ui->lineTable, &QWidget::customContextMenuRequested, this, &MainWindow::onTableMenu);
+    connect(ui->lineTable->selectionModel(), &QItemSelectionModel::selectionChanged, this, [this] {
+        updateActions();
+        updatePreview();
+    });
+
+    connect(&m_exportWatcher, &QFutureWatcherBase::resultReadyAt, this, [this](int index) {
+        const ExportResult result = m_exportWatcher.resultAt(index);
+        if (result.outcome == ExportResult::Outcome::Done) {
+            ++m_exported;
+        } else if (result.outcome == ExportResult::Outcome::Failed) {
+            for (const Line& line : m_project.lines)
+                if (line.id == result.lineId)
+                    m_exportErrors.append(tr("%1: %2").arg(line.fileName, result.error));
+        }
+        m_model->applyResult(result);
+    });
+    connect(&m_exportWatcher, &QFutureWatcherBase::progressValueChanged, this, [this](int value) {
+        if (m_exportProgress)
+            m_exportProgress->setValue(value);
+    });
+    connect(&m_exportWatcher, &QFutureWatcherBase::finished, this, &MainWindow::onExportDone);
+
+    connect(m_previewTimer, &QTimer::timeout, this, &MainWindow::startPreview);
+    connect(&m_previewWatcher, &QFutureWatcherBase::finished, this, &MainWindow::onPreviewLoaded);
+    connect(ui->playButton, &QToolButton::clicked, this, &MainWindow::togglePlay);
+    connect(ui->stopButton, &QToolButton::clicked, this, &MainWindow::stopPlayback);
+    connect(ui->originalCheck, &QCheckBox::toggled, this, &MainWindow::showPreview);
+    connect(ui->waveform, &WaveformView::seekRequested, this, [this](qint64 ms) {
+        if (m_player && m_player->playbackState() != QMediaPlayer::StoppedState)
+            m_player->setPosition(ms);
+    });
+    auto* space = new QShortcut(Qt::Key_Space, ui->lineTable, nullptr, nullptr, Qt::WidgetShortcut);
+    connect(space, &QShortcut::activated, this, &MainWindow::togglePlay);
 }
 
 void MainWindow::restoreLayout()
 {
     QSettings settings;
     restoreGeometry(settings.value("window/geometry").toByteArray());
+    ui->mainSplitter->restoreState(settings.value("window/mainSplitter").toByteArray());
 }
 
 void MainWindow::saveLayout()
 {
     QSettings settings;
     settings.setValue("window/geometry", saveGeometry());
+    settings.setValue("window/mainSplitter", ui->mainSplitter->saveState());
+}
+
+void MainWindow::updateActions()
+{
+    const int selected = int(selectedRows().size());
+    const bool idle = !m_exportWatcher.isRunning();
+    ui->actionSetAudio->setEnabled(selected == 1);
+    ui->actionRadio->setEnabled(selected > 0);
+    ui->actionStandard->setEnabled(selected > 0);
+    ui->actionRemove->setEnabled(selected > 0);
+    ui->actionExportSelected->setEnabled(selected > 0 && idle);
+    ui->actionExportAll->setEnabled(m_model->rowCount() > 0 && idle);
+    ui->actionOpenFolder->setEnabled(!m_project.exportSettings.folder.isEmpty());
+}
+
+void MainWindow::updateTitle()
+{
+    const QString name = m_projectPath.isEmpty() ? tr("Untitled") : QFileInfo(m_projectPath).fileName();
+    setWindowTitle(tr("%1[*] - QtVox").arg(name));
+}
+
+void MainWindow::setModified(bool modified)
+{
+    setWindowModified(modified);
+}
+
+void MainWindow::newProject()
+{
+    if (!maybeSave())
+        return;
+    m_project = Project();
+    projectReplaced(QString());
+}
+
+void MainWindow::onOpen()
+{
+    const QString path = QFileDialog::getOpenFileName(this, tr("Open Project"),
+        QSettings().value("paths/lastProjectDir").toString(), projectFilter());
+    if (!path.isEmpty())
+        openProject(path);
+}
+
+bool MainWindow::save()
+{
+    return m_projectPath.isEmpty() ? saveAs() : saveTo(m_projectPath);
+}
+
+bool MainWindow::saveAs()
+{
+    QString path = QFileDialog::getSaveFileName(this, tr("Save Project"),
+        m_projectPath.isEmpty() ? QSettings().value("paths/lastProjectDir").toString() : m_projectPath, projectFilter());
+    if (path.isEmpty())
+        return false;
+    if (!isProject(path))
+        path += ".qtvox";
+    return saveTo(path);
+}
+
+bool MainWindow::saveTo(const QString& path)
+{
+    QString error;
+    if (!m_project.save(path, &error)) {
+        QMessageBox::warning(this, tr("Save Project"), error);
+        return false;
+    }
+    m_projectPath = path;
+    updateTitle();
+    setModified(false);
+    addRecentFile(path);
+    statusBar()->showMessage(tr("Saved %1").arg(QDir::toNativeSeparators(path)));
+    return true;
+}
+
+bool MainWindow::maybeSave()
+{
+    if (!isWindowModified())
+        return true;
+    const auto answer = QMessageBox::question(this, tr("Unsaved Changes"), tr("Save the changes to this project?"),
+        QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Save);
+    if (answer == QMessageBox::Save)
+        return save();
+    return answer == QMessageBox::Discard;
+}
+
+void MainWindow::projectReplaced(const QString& path)
+{
+    m_projectPath = path;
+    m_model->setProject(&m_project);
+    updateTitle();
+    setModified(false);
+    updateActions();
+    updatePreview();
+}
+
+void MainWindow::onAddAudio()
+{
+    QSettings settings;
+    const QStringList paths = QFileDialog::getOpenFileNames(this, tr("Add Audio Files"),
+        settings.value("paths/lastAudioDir").toString(), audioFilter());
+    if (paths.isEmpty())
+        return;
+    settings.setValue("paths/lastAudioDir", QFileInfo(paths.first()).absolutePath());
+    addAudioFiles(paths);
+}
+
+void MainWindow::onAddLine()
+{
+    Line line;
+    // The first name no line has yet
+    for (int n = 1;; ++n) {
+        line.fileName = QString("line_%1").arg(n, 3, 10, QChar('0'));
+        const bool taken = std::any_of(m_project.lines.begin(), m_project.lines.end(),
+            [&line](const Line& l) { return l.fileName.compare(line.fileName, Qt::CaseInsensitive) == 0; });
+        if (!taken)
+            break;
+    }
+    m_model->addLines({ line });
+    const QModelIndex index = m_model->index(m_model->rowCount() - 1, LineListModel::FileName);
+    ui->lineTable->setCurrentIndex(index);
+    ui->lineTable->edit(index);
+}
+
+void MainWindow::onSetAudio()
+{
+    const QList<int> rows = selectedRows();
+    if (rows.size() != 1)
+        return;
+    QSettings settings;
+    const QString path = QFileDialog::getOpenFileName(this, tr("Choose Audio"),
+        settings.value("paths/lastAudioDir").toString(), audioFilter());
+    if (path.isEmpty())
+        return;
+    settings.setValue("paths/lastAudioDir", QFileInfo(path).absolutePath());
+    m_model->setAudio(rows.first(), path);
+}
+
+void MainWindow::onRemove()
+{
+    const QList<int> rows = selectedRows();
+    if (rows.isEmpty())
+        return;
+    const auto answer = QMessageBox::question(this, tr("Remove Lines"),
+        tr("Remove %n line(s) from the project? Audio files are not deleted.", nullptr, int(rows.size())));
+    if (answer == QMessageBox::Yes)
+        m_model->removeRows(rows);
+}
+
+void MainWindow::onTableMenu(const QPoint& position)
+{
+    QMenu menu(this);
+    menu.addAction(ui->actionSetAudio);
+    menu.addAction(ui->actionRadio);
+    menu.addAction(ui->actionStandard);
+    menu.addSeparator();
+    menu.addAction(ui->actionExportSelected);
+    menu.addSeparator();
+    menu.addAction(ui->actionRemove);
+    menu.exec(ui->lineTable->viewport()->mapToGlobal(position));
+}
+
+QList<int> MainWindow::selectedRows() const
+{
+    QList<int> rows;
+    const QModelIndexList indexes = ui->lineTable->selectionModel()->selectedRows();
+    for (const QModelIndex& index : indexes)
+        rows.append(index.row());
+    std::sort(rows.begin(), rows.end());
+    return rows;
+}
+
+QList<int> MainWindow::allRows() const
+{
+    QList<int> rows(m_model->rowCount());
+    std::iota(rows.begin(), rows.end(), 0);
+    return rows;
+}
+
+void MainWindow::onExport(const QList<int>& rows)
+{
+    if (rows.isEmpty() || (m_project.exportSettings.folder.isEmpty() && !chooseExportFolder()))
+        return;
+
+    auto existing = LineExport::Existing::Replace;
+    if (const int count = LineExport::countExisting(m_project, rows)) {
+        QMessageBox box(QMessageBox::Question, tr("Export"),
+            tr("%n file(s) already exist in the export folder.", nullptr, count), QMessageBox::Cancel, this);
+        const auto* changed = box.addButton(tr("Replace &Changed"), QMessageBox::AcceptRole);
+        const auto* all = box.addButton(tr("Replace &All"), QMessageBox::AcceptRole);
+        const auto* skip = box.addButton(tr("&Skip Existing"), QMessageBox::AcceptRole);
+        box.setInformativeText(tr("Replace Changed leaves files alone if exporting them again would give the same result."));
+        box.exec();
+        if (box.clickedButton() == changed)
+            existing = LineExport::Existing::ReplaceChanged;
+        else if (box.clickedButton() == skip)
+            existing = LineExport::Existing::Skip;
+        else if (box.clickedButton() != all)
+            return;
+    }
+    exportRows(rows, existing);
+}
+
+bool MainWindow::chooseExportFolder()
+{
+    const QString folder = QFileDialog::getExistingDirectory(this, tr("Export Folder"),
+        QSettings().value("paths/lastExportDir").toString());
+    if (folder.isEmpty())
+        return false;
+    QSettings().setValue("paths/lastExportDir", folder);
+    m_project.exportSettings.folder = QDir::cleanPath(folder);
+    setModified(true);
+    m_model->refreshStatus();
+    updateActions();
+    return true;
+}
+
+void MainWindow::onExportDone()
+{
+    const bool cancelled = m_exportCancel && *m_exportCancel;
+    if (m_exportProgress) {
+        m_exportProgress->hide();
+        m_exportProgress->deleteLater();
+        m_exportProgress = nullptr;
+    }
+    updateActions();
+
+    QStringList parts{ tr("%n line(s) exported", nullptr, m_exported) };
+    if (m_exportSkipped > 0)
+        parts.append(tr("%n skipped", nullptr, m_exportSkipped));
+    if (!m_exportErrors.isEmpty())
+        parts.append(tr("%n failed", nullptr, int(m_exportErrors.size())));
+    if (cancelled)
+        parts.append(tr("cancelled"));
+    statusBar()->showMessage(parts.join(", "));
+
+    if (!m_exportErrors.isEmpty()) {
+        QStringList shown = m_exportErrors.mid(0, MaxErrorsShown);
+        if (m_exportErrors.size() > shown.size())
+            shown.append(tr("...and %n more", nullptr, int(m_exportErrors.size() - shown.size())));
+        auto* box = new QMessageBox(QMessageBox::Warning, tr("Export"),
+            tr("%n line(s) could not be exported.", nullptr, int(m_exportErrors.size())), QMessageBox::Ok, this);
+        box->setInformativeText(shown.join('\n'));
+        box->setAttribute(Qt::WA_DeleteOnClose);
+        box->open();
+    }
+    emit exportFinished();
+}
+
+void MainWindow::onOpenFolder()
+{
+    if (!QDesktopServices::openUrl(QUrl::fromLocalFile(m_project.exportSettings.folder)))
+        statusBar()->showMessage(tr("Could not open the export folder."));
+}
+
+void MainWindow::onProjectSettings()
+{
+    ProjectSettingsDialog dialog(m_project.exportSettings, this);
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+    m_project.exportSettings = dialog.settings();
+    setModified(true);
+    m_model->refreshStatus();
+    updateActions();
+}
+
+QString MainWindow::previewSource() const
+{
+    const QList<int> rows = selectedRows();
+    if (rows.size() != 1)
+        return QString();
+    const Line& line = m_project.lines[size_t(rows.first())];
+    return QString("%1|%2|%3|%4").arg(line.id).arg(int(line.treatment)).arg(line.species, line.audioPath);
+}
+
+void MainWindow::updatePreview()
+{
+    m_previewSource = previewSource();
+    ++m_previewRequest;
+    unloadPlayer();
+    m_preview = Preview();
+    ui->previewInfo->clear();
+    ui->playButton->setEnabled(false);
+    ui->stopButton->setEnabled(false);
+
+    const QList<int> rows = selectedRows();
+    m_previewTimer->stop();
+    if (rows.size() != 1) {
+        ui->waveform->setMessage(m_model->rowCount() == 0
+            ? tr("Add audio files, or drop them here") : tr("Select one line to preview it"));
+    } else if (m_project.lines[size_t(rows.first())].audioPath.isEmpty()) {
+        ui->waveform->setMessage(tr("This line has no audio yet"));
+    } else {
+        ui->waveform->setMessage(tr("Loading..."));
+        m_previewTimer->start();
+    }
+}
+
+void MainWindow::startPreview()
+{
+    if (m_previewWatcher.isRunning()) {
+        m_previewQueued = true;
+        return;
+    }
+    const QList<int> rows = selectedRows();
+    if (rows.size() != 1)
+        return;
+    const Line& line = m_project.lines[size_t(rows.first())];
+    const Preset* preset = m_project.presetFor(line);
+    if (!preset) {
+        ui->waveform->setMessage(tr("QtVox does not know the species \"%1\".").arg(line.species));
+        return;
+    }
+    m_previewWatcher.setFuture(QtConcurrent::run([request = m_previewRequest, path = line.audioPath, preset = *preset] {
+        Preview preview;
+        preview.request = request;
+        if (AudioFile::load(path, preview.original, &preview.error)) {
+            preview.processed = preview.original;
+            if (!preset.process(preview.processed, &preview.error))
+                preview.processed.clear();
+        }
+        return preview;
+    }));
+}
+
+void MainWindow::onPreviewLoaded()
+{
+    const Preview preview = m_previewWatcher.result();
+    if (m_previewQueued) {
+        m_previewQueued = false;
+        startPreview();
+    }
+    if (preview.request != m_previewRequest)
+        return;
+    m_preview = preview;
+    showPreview();
+    emit previewReady();
+}
+
+// Shows whichever of the two versions is picked
+void MainWindow::showPreview()
+{
+    if (m_preview.request == 0)
+        return;
+    unloadPlayer();
+    const AudioBuffer& buffer = ui->originalCheck->isChecked() ? m_preview.original : m_preview.processed;
+    ui->playButton->setEnabled(!buffer.empty());
+    ui->stopButton->setEnabled(!buffer.empty());
+    if (buffer.empty()) {
+        ui->previewInfo->clear();
+        ui->waveform->setMessage(m_preview.error);
+        return;
+    }
+    ui->waveform->setAudio(buffer);
+
+    const double peak = Dsp::peakDb(buffer);
+    QString info = tr("%1 s, peak %2 dB").arg(double(buffer.size()) / SampleRate, 0, 'f', 2).arg(peak, 0, 'f', 1);
+    if (peak > 0.05)
+        info += tr(" (clips in game)");
+    ui->previewInfo->setText(info);
+}
+
+void MainWindow::togglePlay()
+{
+    if (!ui->playButton->isEnabled())
+        return;
+    if (!m_player) {
+        m_player = new QMediaPlayer(this);
+        m_audioOutput = new QAudioOutput(this);
+        m_playBuffer = new QBuffer(this);
+        m_player->setAudioOutput(m_audioOutput);
+        connect(m_player, &QMediaPlayer::playbackStateChanged, this, [this](QMediaPlayer::PlaybackState state) {
+            ui->playButton->setIcon(style()->standardIcon(state == QMediaPlayer::PlayingState
+                ? QStyle::SP_MediaPause : QStyle::SP_MediaPlay));
+            if (state == QMediaPlayer::StoppedState)
+                ui->waveform->setPosition(0);
+        });
+        connect(m_player, &QMediaPlayer::positionChanged, ui->waveform, &WaveformView::setPosition);
+        connect(m_player, &QMediaPlayer::errorOccurred, this, [this](QMediaPlayer::Error, const QString& text) {
+            statusBar()->showMessage(tr("Could not play the line: %1").arg(text));
+        });
+    }
+    if (m_player->playbackState() == QMediaPlayer::PlayingState) {
+        m_player->pause();
+        return;
+    }
+    if (!m_playBuffer->isOpen()) {
+        m_playBuffer->setData(AudioFile::toWav(ui->originalCheck->isChecked() ? m_preview.original : m_preview.processed));
+        m_playBuffer->open(QIODevice::ReadOnly);
+        // The name tells the backend what format to expect
+        m_player->setSourceDevice(m_playBuffer, QUrl("preview.wav"));
+    }
+    m_player->play();
+}
+
+void MainWindow::stopPlayback()
+{
+    if (m_player)
+        m_player->stop();
+}
+
+// Lets go of the audio being played, so the next play loads the current one
+void MainWindow::unloadPlayer()
+{
+    if (!m_player)
+        return;
+    m_player->stop();
+    m_player->setSourceDevice(nullptr);
+    m_playBuffer->close();
+}
+
+void MainWindow::addRecentFile(const QString& path)
+{
+    QSettings settings;
+    const QString native = QDir::toNativeSeparators(path);
+    settings.setValue("paths/lastProjectDir", QFileInfo(path).absolutePath());
+    QStringList files = settings.value("recentFiles").toStringList();
+    files.removeAll(native);
+    files.prepend(native);
+    settings.setValue("recentFiles", files.mid(0, MaxRecentFiles));
+    updateRecentMenu();
+}
+
+void MainWindow::removeRecentFile(const QString& path)
+{
+    QSettings settings;
+    QStringList files = settings.value("recentFiles").toStringList();
+    files.removeAll(QDir::toNativeSeparators(path));
+    settings.setValue("recentFiles", files);
+    updateRecentMenu();
+}
+
+void MainWindow::updateRecentMenu()
+{
+    m_recentMenu->clear();
+    const QStringList files = QSettings().value("recentFiles").toStringList();
+    for (const QString& path : files) {
+        QString label = path;
+        QAction* action = m_recentMenu->addAction(label.replace('&', "&&"));
+        // Queued, because opening rebuilds this menu and deletes the action that fired
+        connect(action, &QAction::triggered, this,
+            [this, path] { openProject(QDir::fromNativeSeparators(path)); }, Qt::QueuedConnection);
+    }
+    m_recentMenu->setEnabled(!files.isEmpty());
 }
 
 void MainWindow::onOptions()

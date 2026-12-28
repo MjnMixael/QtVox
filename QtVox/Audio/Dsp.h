@@ -23,6 +23,9 @@ namespace Dsp {
 double toDb(double amplitude);
 double fromDb(double db);
 
+// The highest sample level; above 0 clips in the game
+double peakDb(const AudioBuffer& buffer);
+
 void applyGain(AudioBuffer& buffer, double db);
 void applyEq(AudioBuffer& buffer, const EqBand& band);
 

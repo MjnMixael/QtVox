@@ -321,7 +321,7 @@ bool AudioFile::saveOgg(const QString& path, const AudioBuffer& buffer, float qu
     return writeFile(path, out, error);
 }
 
-bool AudioFile::saveWav(const QString& path, const AudioBuffer& buffer, QString* error)
+QByteArray AudioFile::toWav(const AudioBuffer& buffer)
 {
     const quint32 bytes = quint32(buffer.size() * 2);
     QByteArray out;
@@ -337,5 +337,10 @@ bool AudioFile::saveWav(const QString& path, const AudioBuffer& buffer, QString*
     stream << bytes;
     for (const float v : buffer)
         stream << qint16(std::lround(std::clamp(v, -1.0f, 1.0f) * 32767.0f));
-    return writeFile(path, out, error);
+    return out;
+}
+
+bool AudioFile::saveWav(const QString& path, const AudioBuffer& buffer, QString* error)
+{
+    return writeFile(path, toWav(buffer), error);
 }

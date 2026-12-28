@@ -15,26 +15,33 @@
 
 QtVox is a Qt-based tool for making FreeSpace Open voice files. It takes recorded or generated lines, applies in-mission radio or standard processing, adds alien speech under a translated line, and exports game-ready audio in batches.
 
-**QtVox is in early development and is not usable yet.** See [PLAN.md](PLAN.md) for the design and progress.
+**QtVox is in early development.** It can process Terran recordings; the rest is on the way. See [PLAN.md](PLAN.md) for the design and progress.
+
+## Features
+
+- Radio (in mission) and Standard processing for Terran lines
+- Projects with a list of lines, their treatment, and what still needs exporting
+- Preview with a waveform, and comparison with the original recording
+- Batch export to OGG or WAV; one bad line does not stop the rest
+- Reads WAV, OGG, MP3, and FLAC. Source audio is never changed
 
 ## Planned Features
 
-- Radio (in mission) and Standard processing, with configurable effects and beeps
+- Configurable effects and beeps
 - Automatic Vasudan speech under English lines, with full manual editing
 - Script import from FRED's Voice Acting Manager and CSV
 - Offline text-to-speech
-- Batch processing and export
 - Shareable presets, species, and snippet packs for other mods
 - Cross-platform (Windows/Linux)
 
 ## Building
 
-QtVox builds with CMake and Qt 6.8.3 (Core, Gui, Widgets) on Windows (MSVC) and Linux (GCC/Clang).
+QtVox builds with CMake and Qt 6.8.3 (Core, Gui, Widgets, Multimedia, Concurrent; Test for the developer tools) on Windows (MSVC) and Linux (GCC/Clang).
 
 ### Requirements
 
 - CMake 3.21+
-- Qt 6.8.3
+- Qt 6.8.3 with the Qt Multimedia module
 - Git, and an internet connection the first time CMake runs (it downloads Ogg and Vorbis)
 - A C++17 compiler: MSVC (Visual Studio 2026) on Windows, GCC or Clang on Linux
 
@@ -54,6 +61,8 @@ Open `build\vs2026\QtVox.slnx` and build/run with F5. Alternatively, use **File 
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=/path/to/Qt/6.8.3/gcc_64
 cmake --build build
 ```
+
+Add `-DQTVOX_BUILD_TOOLS=OFF` to skip the developer tools (`QtVoxCheck` and `QtVoxTests`).
 
 ## Dependencies
 

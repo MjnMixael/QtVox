@@ -1,4 +1,5 @@
 #include <QApplication>
+#include <QFileInfo>
 #include <QIcon>
 
 #include "Theme.h"
@@ -15,6 +16,10 @@ int main(int argc, char* argv[])
 
     MainWindow window;
     window.show();
+
+    const QStringList arguments = app.arguments();
+    if (arguments.size() > 1)
+        window.openProject(QFileInfo(arguments[1]).absoluteFilePath());
 
     return app.exec();
 }

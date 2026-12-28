@@ -73,7 +73,7 @@ For actor recordings, drop a folder of takes on an imported script and pair them
 
 ## Batch processing
 
-- The main window is the line list: filename, text, species, treatment, status (needs audio, ready, exported, changed since export, failed).
+- The main window is the line list: filename, text, species, treatment, status (needs audio, audio missing, ready, exported, changed since export, failed).
 - Generate TTS, auto-fill Vasudan, process, and export work on the selection or everything, with progress and cancel, on worker threads.
 - One bad line does not stop the batch. Failures stay marked with the reason and can be retried alone.
 - Overwriting asks once per batch: skip, replace, or replace only changed lines.
@@ -213,10 +213,14 @@ Proposed to match QtVP: Qt 6.8.3, CMake, C++17, GPL v3, Windows and Linux, `.ui`
 - Phase 1 is done; the user confirmed it builds. Window with File, Tools, and Help menus, Options dialog (theme, default dark), release workflow.
 - The icon is a placeholder drawn by script.
 - The release workflow runs on version tags or by hand, as in QtVP. Neither run has happened yet. QtVP's Knossos job is left out until QtVox is ready to be listed.
-- Phase 2 is done: it builds on Windows, and all 14 raw/finished pairs pass (speech 0.982 to 0.991, beeps 1.000). The Linux build is untested. `QtVox\Audio` is the `QtVoxAudio` library: `AudioFile` (load and save), `Dsp` (EQ, curve, trim, loudness), `Preset` (ordered stages, JSON, the two Terran built-ins). Nothing in the app window uses it yet.
+- Phase 2 is done: it builds on Windows, and all 14 raw/finished pairs pass (speech 0.982 to 0.991, beeps 1.000). The Linux build is untested. `QtVox\Audio` is in the `QtVoxCore` library: `AudioFile` (load and save), `Dsp` (EQ, curve, trim, loudness), `Preset` (ordered stages, JSON, the two Terran built-ins).
 - `QtVoxCheck <raw folder> <finished folder> [output folder]` runs Terran Radio over the raw takes, exports them, and compares speech and beeps separately. A line fails under 0.95 for speech or 0.99 for either beep. Not shipped.
 - Terran Standard follows the macro but has no raw/finished pairs to check against.
-- Qt Multimedia is not linked yet. Add it to `CMakeLists.txt`, the workflow, and the README when phase 3 needs playback.
+- Phase 3 is done on Windows but the user has not tried it, and the sound has not been checked by ear. The Linux build is untested.
+- `QtVoxCore` has no widgets: `Audio` and `Project` (`Project` loads and saves `.qtvox` JSON with relative paths, `LineExport` plans and runs exports). `QtVoxGui` has the windows, models, and widgets, shared by the app and `QtVoxTests`.
+- A line stores the key of its last export (source file size and time, preset, format), which is how "changed since export" is found.
+- `QtVoxTests` drives the real window. Offscreen needs `QT_QPA_PLATFORM=offscreen` and `QT_QPA_PLATFORM_PLUGIN_PATH` set to Qt's own `plugins/platforms`, or Qt stops on an error dialog. Output only shows with `-o <file>,txt`. `QTVOX_TEST_AUDIO` adds a folder of real recordings.
+- Only the Terran species exists. Beeps and presets are built in until phase 7.
 
 ## Phases
 

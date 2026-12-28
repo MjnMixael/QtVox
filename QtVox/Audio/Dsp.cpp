@@ -58,6 +58,14 @@ double Dsp::fromDb(double db)
     return std::pow(10.0, db / 20.0);
 }
 
+double Dsp::peakDb(const AudioBuffer& buffer)
+{
+    float peak = 0;
+    for (const float v : buffer)
+        peak = std::max(peak, std::abs(v));
+    return toDb(peak);
+}
+
 void Dsp::applyGain(AudioBuffer& buffer, double db)
 {
     const float gain = float(fromDb(db));

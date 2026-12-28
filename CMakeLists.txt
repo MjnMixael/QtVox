@@ -7,7 +7,7 @@ project(QtVox
     DESCRIPTION "Voice line processor and generator for FreeSpace Open"
     LANGUAGES C CXX)
 
-find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Widgets)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Widgets Multimedia Concurrent)
 
 qt_standard_project_setup()
 
@@ -69,8 +69,8 @@ else()
     target_link_libraries(QtVoxVorbis PUBLIC m)
 endif()
 
-# Audio processing, with no widgets, shared by the app and the check tool.
-qt_add_library(QtVoxAudio STATIC
+# Audio processing and projects, with no widgets, shared by the app and the developer tools.
+qt_add_library(QtVoxCore STATIC
     QtVox/Audio/AudioBuffer.h
     QtVox/Audio/AudioFile.cpp
     QtVox/Audio/AudioFile.h
@@ -78,59 +78,84 @@ qt_add_library(QtVoxAudio STATIC
     QtVox/Audio/Dsp.h
     QtVox/Audio/Preset.cpp
     QtVox/Audio/Preset.h
+    QtVox/Project/LineExport.cpp
+    QtVox/Project/LineExport.h
+    QtVox/Project/Project.cpp
+    QtVox/Project/Project.h
     QtVox/Dependencies/dr_libs/dr_libs.cpp
 )
-qt_add_resources(QtVoxAudio "clips"
+qt_add_resources(QtVoxCore "clips"
     PREFIX "/"
     BASE QtVox
     FILES
         QtVox/Clips/MsgIntro.wav
         QtVox/Clips/MsgOutro.wav
 )
-target_compile_features(QtVoxAudio PUBLIC cxx_std_17)
-target_include_directories(QtVoxAudio PUBLIC QtVox)
-target_link_libraries(QtVoxAudio PUBLIC Qt6::Core PRIVATE QtVoxVorbis)
+target_compile_features(QtVoxCore PUBLIC cxx_std_17)
+# Sources include each other by path relative to QtVox/.
+target_include_directories(QtVoxCore PUBLIC QtVox)
+target_link_libraries(QtVoxCore PUBLIC Qt6::Core PRIVATE QtVoxVorbis)
 
-# Compares processed raw takes with finished lines. Not shipped.
-option(QTVOX_BUILD_CHECK "Build the QtVoxCheck developer tool" ON)
-if(QTVOX_BUILD_CHECK)
+# Not shipped. QtVoxCheck compares processed raw takes with finished lines; QtVoxTests
+# covers projects, export, and the window.
+option(QTVOX_BUILD_TOOLS "Build the developer tools" ON)
+if(QTVOX_BUILD_TOOLS)
     qt_add_executable(QtVoxCheck QtVoxCheck/main.cpp)
     set_target_properties(QtVoxCheck PROPERTIES WIN32_EXECUTABLE OFF)
-    target_link_libraries(QtVoxCheck PRIVATE QtVoxAudio)
+    target_link_libraries(QtVoxCheck PRIVATE QtVoxCore)
+endif()
+
+# Everything with a user interface, shared by the app and its tests.
+qt_add_library(QtVoxGui STATIC
+    QtVox/Theme.cpp
+    QtVox/Theme.h
+    QtVox/Models/LineListModel.cpp
+    QtVox/Widgets/ChoiceDelegate.cpp
+    QtVox/Widgets/WaveformView.cpp
+    QtVox/Windows/MainWindow.cpp
+    QtVox/Windows/OptionsDialog.cpp
+    QtVox/Windows/ProjectSettingsDialog.cpp
+    # Q_OBJECT headers (AUTOMOC)
+    QtVox/Models/LineListModel.h
+    QtVox/Widgets/ChoiceDelegate.h
+    QtVox/Widgets/WaveformView.h
+    QtVox/Windows/MainWindow.h
+    QtVox/Windows/OptionsDialog.h
+    QtVox/Windows/ProjectSettingsDialog.h
+    # Designer forms (AUTOUIC)
+    QtVox/Forms/MainWindow.ui
+    QtVox/Forms/OptionsDialog.ui
+    QtVox/Forms/ProjectSettingsDialog.ui
+)
+# The .ui files live in Forms/, but the headers that include ui_*.h are in Windows/.
+set_target_properties(QtVoxGui PROPERTIES
+    AUTOUIC_SEARCH_PATHS "${CMAKE_CURRENT_SOURCE_DIR}/QtVox/Forms")
+target_link_libraries(QtVoxGui PUBLIC
+    QtVoxCore
+    Qt6::Gui
+    Qt6::Widgets
+    Qt6::Multimedia
+    Qt6::Concurrent
+)
+
+if(QTVOX_BUILD_TOOLS)
+    find_package(Qt6 6.8 REQUIRED COMPONENTS Test)
+    enable_testing()
+    qt_add_executable(QtVoxTests QtVoxTests/main.cpp)
+    set_target_properties(QtVoxTests PROPERTIES WIN32_EXECUTABLE OFF)
+    target_link_libraries(QtVoxTests PRIVATE QtVoxGui Qt6::Test)
+    add_test(NAME QtVoxTests COMMAND QtVoxTests)
 endif()
 
 qt_add_executable(QtVox WIN32
     QtVox/main.cpp
-    QtVox/Theme.cpp
-    QtVox/Theme.h
-    QtVox/Windows/MainWindow.cpp
-    QtVox/Windows/OptionsDialog.cpp
-    # Q_OBJECT headers (AUTOMOC)
-    QtVox/Windows/MainWindow.h
-    QtVox/Windows/OptionsDialog.h
-    # Designer forms (AUTOUIC)
-    QtVox/Forms/MainWindow.ui
-    QtVox/Forms/OptionsDialog.ui
     # Embedded resources (AUTORCC) - app/window icon
     QtVox/Resources.qrc
 )
 
-target_compile_features(QtVox PRIVATE cxx_std_17)
 target_compile_definitions(QtVox PRIVATE QTVOX_VERSION="${PROJECT_VERSION}")
 
-# Sources include each other by path relative to QtVox/.
-target_include_directories(QtVox PRIVATE QtVox)
-
-# The .ui files live in Forms/, but the headers that include ui_*.h are in Windows/.
-set_target_properties(QtVox PROPERTIES
-    AUTOUIC_SEARCH_PATHS "${CMAKE_CURRENT_SOURCE_DIR}/QtVox/Forms")
-
-target_link_libraries(QtVox PRIVATE
-    QtVoxAudio
-    Qt6::Core
-    Qt6::Gui
-    Qt6::Widgets
-)
+target_link_libraries(QtVox PRIVATE QtVoxGui)
 
 if(MSVC)
     target_compile_definitions(QtVox PRIVATE _CRT_SECURE_NO_WARNINGS UNICODE _UNICODE)

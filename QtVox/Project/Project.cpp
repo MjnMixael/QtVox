@@ -1,0 +1,189 @@
+#include "Project/Project.h"
+
+#include <QCoreApplication>
+#include <QCryptographicHash>
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSaveFile>
+
+#include <algorithm>
+#include <atomic>
+
+namespace {
+
+constexpr int FormatVersion = 1;
+
+QString tr(const char* text)
+{
+    return QCoreApplication::translate("Project", text);
+}
+
+bool fail(QString* error, const QString& text)
+{
+    if (error)
+        *error = text;
+    return false;
+}
+
+QString toRelative(const QDir& base, const QString& path)
+{
+    return path.isEmpty() ? QString() : base.relativeFilePath(path);
+}
+
+QString toAbsolute(const QDir& base, const QString& path)
+{
+    return path.isEmpty() ? QString() : QDir::cleanPath(base.absoluteFilePath(path));
+}
+
+} // namespace
+
+bool Project::load(const QString& path, QString* error)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return fail(error, tr("Cannot open %1: %2").arg(QDir::toNativeSeparators(path), file.errorString()));
+
+    QJsonParseError parseError;
+    const QJsonDocument document = QJsonDocument::fromJson(file.readAll(), &parseError);
+    const QJsonObject json = document.object();
+    if (parseError.error != QJsonParseError::NoError || json["app"].toString() != "QtVox")
+        return fail(error, tr("%1 is not a QtVox project.").arg(QDir::toNativeSeparators(path)));
+    if (json["version"].toInt() > FormatVersion)
+        return fail(error, tr("%1 was made by a newer version of QtVox.").arg(QDir::toNativeSeparators(path)));
+
+    const QDir base = QFileInfo(path).absoluteDir();
+    Project loaded;
+
+    const QJsonObject exporting = json["export"].toObject();
+    loaded.exportSettings.folder = toAbsolute(base, exporting["folder"].toString());
+    loaded.exportSettings.format = exporting["format"].toString() == "wav"
+        ? ExportSettings::Format::Wav : ExportSettings::Format::Ogg;
+    loaded.exportSettings.quality = std::clamp(exporting["quality"].toInt(10), 0, 10);
+
+    const QJsonArray array = json["lines"].toArray();
+    loaded.lines.reserve(size_t(array.size()));
+    for (const QJsonValue& value : array) {
+        const QJsonObject o = value.toObject();
+        Line line;
+        line.id = nextLineId();
+        line.fileName = o["file"].toString();
+        line.text = o["text"].toString();
+        line.species = o["species"].toString("Terran");
+        line.treatment = o["treatment"].toString() == "standard" ? Treatment::Standard : Treatment::Radio;
+        line.audioPath = toAbsolute(base, o["audio"].toString());
+        line.exportKey = o["exportKey"].toString();
+        loaded.lines.push_back(line);
+    }
+
+    *this = loaded;
+    return true;
+}
+
+bool Project::save(const QString& path, QString* error) const
+{
+    const QDir base = QFileInfo(path).absoluteDir();
+
+    QJsonArray array;
+    for (const Line& line : lines) {
+        array.append(QJsonObject{
+            { "file", line.fileName },
+            { "text", line.text },
+            { "species", line.species },
+            { "treatment", line.treatment == Treatment::Standard ? "standard" : "radio" },
+            { "audio", toRelative(base, line.audioPath) },
+            { "exportKey", line.exportKey },
+        });
+    }
+    const QJsonObject json{
+        { "app", "QtVox" },
+        { "version", FormatVersion },
+        { "export", QJsonObject{
+            { "folder", toRelative(base, exportSettings.folder) },
+            { "format", exportSettings.format == ExportSettings::Format::Wav ? "wav" : "ogg" },
+            { "quality", exportSettings.quality },
+        } },
+        { "lines", array },
+    };
+
+    const QByteArray data = QJsonDocument(json).toJson();
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit())
+        return fail(error, tr("Cannot save %1: %2").arg(QDir::toNativeSeparators(path), file.errorString()));
+    return true;
+}
+
+const QList<SpeciesProfile>& Project::profiles()
+{
+    static const QList<SpeciesProfile> list{
+        { "Terran", Preset::terranRadio(), Preset::terranStandard() },
+    };
+    return list;
+}
+
+quint64 Project::nextLineId()
+{
+    static std::atomic<quint64> next{ 1 };
+    return next++;
+}
+
+const Preset* Project::presetFor(const Line& line) const
+{
+    for (const SpeciesProfile& profile : profiles())
+        if (profile.name == line.species)
+            return line.treatment == Treatment::Radio ? &profile.radio : &profile.standard;
+    return nullptr;
+}
+
+QString Project::outputPath(const Line& line) const
+{
+    const char* extension = exportSettings.format == ExportSettings::Format::Wav ? ".wav" : ".ogg";
+    return QDir(exportSettings.folder).filePath(line.fileName + extension);
+}
+
+QString Project::exportKeyFor(const Line& line) const
+{
+    const Preset* preset = presetFor(line);
+    const QFileInfo audio(line.audioPath);
+    if (!preset || !audio.isFile())
+        return QString();
+
+    QCryptographicHash hash(QCryptographicHash::Sha1);
+    hash.addData(line.fileName.toUtf8());
+    hash.addData(QByteArray::number(audio.size()) + '/' + QByteArray::number(audio.lastModified().toMSecsSinceEpoch()));
+    hash.addData(QJsonDocument(preset->toJson()).toJson(QJsonDocument::Compact));
+    hash.addData(exportSettings.format == ExportSettings::Format::Wav
+        ? QByteArray("wav") : "ogg" + QByteArray::number(exportSettings.quality));
+    return QString::fromLatin1(hash.result().toHex());
+}
+
+LineStatus Project::status(const Line& line) const
+{
+    if (!line.error.isEmpty())
+        return LineStatus::Failed;
+    if (line.audioPath.isEmpty())
+        return LineStatus::NeedsAudio;
+    if (!QFileInfo(line.audioPath).isFile())
+        return LineStatus::AudioMissing;
+    if (line.exportKey.isEmpty() || exportSettings.folder.isEmpty() || !QFileInfo::exists(outputPath(line)))
+        return LineStatus::Ready;
+    return line.exportKey == exportKeyFor(line) ? LineStatus::Exported : LineStatus::Changed;
+}
+
+QString Project::fileNameProblem(const QString& name)
+{
+    if (name.trimmed().isEmpty())
+        return tr("The file name is empty.");
+    // Also keeps a project file from writing outside the export folder
+    static const QString Forbidden = "<>:\"/\\|?*";
+    for (const QChar c : name)
+        if (c < ' ' || Forbidden.contains(c))
+            return tr("The file name cannot contain %1").arg("< > : \" / \\ | ? *");
+    if (name.startsWith('.') || name.endsWith('.') || name != name.trimmed())
+        return tr("The file name cannot start or end with a dot or a space.");
+    return QString();
+}
