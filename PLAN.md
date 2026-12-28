@@ -1,0 +1,229 @@
+# QtVox Plan
+
+A Qt app that turns a recorded or generated voice line into a finished FreeSpace Open voice file. It replaces the current mix of a TTS website, Vegas projects, and Audacity macros. The slowest job today is laying Vasudan snippets under an English line by hand, so that is the part to automate best, while keeping every placement editable.
+
+## Ground rules
+
+- Match the existing BtA lines. New chapters must sit next to finished ones without sounding different.
+- Automatic first, manual always available. Anything QtVox places or sets can be changed.
+- Two treatments, named **Radio** (in mission) and **Standard** (everything else). The old notes and macros call these Special and Plain.
+- Two built-in species, **Terran** and **Vasudan**, and mods can add more. Species and treatment are independent choices.
+- Built for any mod, not only BtA. The BtA sound ships as presets, and nothing about it is hardcoded.
+- Everything works on a batch. A single line is a batch of one.
+- Out of scope for the first version: music normalization, general audio editing, mission file editing.
+
+## Where things are
+
+| What | Where |
+|---|---|
+| This repo | `E:\QtVox`, branch `main`, public at https://github.com/MjnMixael/QtVox |
+| Reference workflow (trusted) | `E:\FreeSpaceOpen\FS2\BtA-999.0.0-DevEnv\Documents\AudioEditing` |
+| Older variants (gap filling only) | `E:\Misc` |
+| Finished lines | `E:\FreeSpaceOpen\FS2\BtA-999.0.0-DevEnv\bta_voice\data\voice` |
+| Raw Terran takes | `E:\BtAVoice\Elias Pendergast` (14 match finished `special` files by name) |
+| Sibling app, same setup | `E:\QtVP` |
+
+## Workflow in the app
+
+1. Add lines: import a script, import audio files, or type a line. Text lines can be generated with TTS.
+2. Pick species and treatment. Suggest the treatment from the folder: `special` and `personas` are Radio, briefings and debriefings are Standard.
+3. Vasudan only: QtVox fills the snippet track automatically. Tweak or reroll as needed.
+4. Preview the finished result.
+5. Export mono 44.1 kHz OGG Vorbis by default, one line, a selection, or the whole project.
+
+## Script import
+
+A script gives QtVox the text and the output filename of each line, so a whole mission can be generated and exported without typing or renaming.
+
+### FRED voice scripts
+
+FRED's Voice Acting Manager already writes these, so support them first. What the source shows:
+
+- The first two lines are the mission filename and mission name.
+- Sections are headed `Command Briefings`, `Briefings`, `Debriefings`, and `Messages`, each underlined with dashes. An export may contain only some of them.
+- Entries follow a template the user can edit, with `$filename`, `$message`, `$persona`, `$sender`, `$name`, and `$note`. Three newlines follow each entry.
+- The default template is four lines: `Sender: $sender`, `Persona: $persona`, `File: $filename`, `Message: $message`.
+- Fields with no value are written as text such as `<no persona specified>` or `<none>`.
+
+Because the template is editable, QtVox takes the same template as a setting (FRED's default filled in) and parses against it. Message text can span lines, so match on the template's fixed text and never on line count.
+
+### Other formats
+
+- CSV/TSV with a column picker for filename and text, plus optional speaker, species, and treatment.
+- Later: read lines straight from `.fs2` missions.
+
+### Import review
+
+A table opens before anything is generated:
+
+- Columns: include, filename, text, speaker, section, species, treatment, status, warnings.
+- Filename and text are always visible and editable. Filter and bulk edit the rest.
+- Warnings: missing or duplicate filename, `none.wav` placeholders, empty text, output file already exists.
+- Treatment comes from the section: Messages are Radio, the others are Standard.
+- Species comes from rules matching sender or persona, for example a `Vasudan` persona. Unmatched lines are Terran and easy to filter.
+- Importing an updated script matches lines by filename, keeps finished work, and marks lines whose text changed.
+
+### Text cleanup for TTS
+
+Display text and spoken text are stored separately. Strip FreeSpace color codes and flag variables such as `$callsign`, which cannot be spoken. A per-project pronunciation list (word, say it as) covers names like Vasudan ships.
+
+### Matching recordings
+
+For actor recordings, drop a folder of takes on an imported script and pair them with lines by filename.
+
+## Batch processing
+
+- The main window is the line list: filename, text, species, treatment, status (needs audio, ready, exported, changed since export, failed).
+- Generate TTS, auto-fill Vasudan, process, and export work on the selection or everything, with progress and cancel, on worker threads.
+- One bad line does not stop the batch. Failures stay marked with the reason and can be retried alone.
+- Overwriting asks once per batch: skip, replace, or replace only changed lines.
+- Rebuilding is non-destructive: source audio is never altered, so changing a preset and re-exporting the project always works.
+- Locked snippets and hand edits survive batch auto-fill unless the user asks to replace them.
+- Later: a command line mode using the same audio library.
+
+## Configuration
+
+- **Preset:** a complete, named treatment. An ordered list of stages, each with its settings and an on/off switch: trim, EQ, distortion, pitch shift, ring modulation, static layer, normalize, intro and outro clips.
+- Presets shipped: Terran Radio, Terran Standard, Vasudan Radio, Vasudan Standard, all matching BtA. Built-ins are read-only; duplicate one to change it.
+- **Species profile:** a name, its Radio and Standard presets, whether it has an alien track, its snippet packs, auto-placement settings, and TTS voice. Mods can add their own species.
+- **Project:** the lines, profiles, script template, assignment rules, pronunciation list, output folder, and export format. Saved as one JSON file that a team can share, with relative paths.
+- Presets and profiles import and export as files.
+- Preset editor with live preview and an A/B switch against the unprocessed line.
+- Export options: OGG quality, WAV, sample rate, subfolder rules.
+- The BtA beeps and Vasudan snippets can be redistributed (user confirmed), so both ship with QtVox.
+
+### Beeps
+
+- Intro and outro clips are preset settings: pick any audio file, or none, separately for each end. Each has its own volume.
+- Default to the BtA clips. Species can sound different because each species has its own presets.
+- The static layer clip works the same way.
+
+### Snippet packs
+
+- A pack is a folder of audio files plus an optional JSON file with a name, author, and per-snippet settings (excluded from auto-fill, volume). A plain folder of audio files works as a pack without it.
+- The BtA Vasudan snippets are the built-in pack.
+- A species profile picks one or more packs. Auto-placement and the timeline editor only see "the pack", with nothing Vasudan-specific in the code, so any alien language works.
+- Import a folder, and turn snippets on or off, audition them, and set volume in the snippet library.
+- A new species is therefore: a profile, a snippet pack, and presets. Exporting a species bundles all three, with its beeps, into one file to share.
+
+## Alien auto-placement (Vasudan first)
+
+The manual process being copied: pick snippets at random, place them loosely to follow the English cadence with breaks between words, then shift them slightly ahead so the Vasudan speaks first and the "translator" talks over the top.
+
+### Algorithm
+
+1. Find the English phrases: 10 ms loudness envelope, speech is anything within 25 dB of the loud level, a gap of 0.2 s or more ends a phrase.
+2. For each phrase, draw random snippets and lay them end to end with short random breaks until the phrase length is roughly filled. Prefer a combination that lands near the phrase end. Overshooting a little is fine.
+3. Leave the English pauses as pauses in the Vasudan track.
+4. Shift the whole Vasudan track earlier by the lead time. Lengthen the start of the clip to make room, never cut the first snippet.
+5. Avoid repeats: no snippet twice in a line while others are available, and prefer ones not used in recent lines of the batch.
+
+Loose is correct. This is not word alignment, and it should not try to be.
+
+Tried so far: step 1 only. It split `ai-voice-example.wav` into 3 phrases (0.12-4.23, 5.16-7.09, 7.70-10.49 s) and a 12.8 s raw take into 5.
+
+### Controls
+
+- Lead time, break length, density, and Vasudan/English balance. Starting guesses are 0.4 s lead and 0.05 to 0.2 s breaks; both need setting by ear.
+- **Reroll line**, **reroll phrase**, **reroll snippet**.
+- The random seed and every placement are saved, so a line reopens and re-exports the same way.
+
+### Manual editing
+
+- Timeline with the English waveform above the Vasudan track.
+- Drag snippets to move them, drag from the library to add, delete, swap, and adjust volume.
+- Lock a snippet so rerolls leave it alone.
+- Undo and redo for all of it.
+- Snippet library with search, click to hear, and an "exclude from auto-fill" mark.
+
+### Snippets
+
+159 WAVs, 0.42 to 18.1 s, median 0.84 s, 90% under 1.6 s. Mostly 11 kHz mono, with some 22 kHz, 3 stereo, and 1 8-bit, so convert on load. Trim silence and even out loudness on load.
+
+**Stereo trap:** the 3 stereo snippets (`ish-dah-booma-ya-goon-ah`, `osevio-baxix-igazoy`, `super-star-destroyer`) have opposite-phase channels, so averaging them to mono gives silence. Take the left channel instead of mixing.
+
+Exclude from auto-fill by default, still usable by hand: the 7 clips over 2.5 s (`vasudantalk.wav` is 18 s).
+
+## Audio processing
+
+### Radio effect
+
+Decoded from the first track of the reference `VoiceMessages.veg`. The plugin names are blank in that file; they were identified by plugin ID.
+
+| Stage | Setting |
+|---|---|
+| Low shelf | -25 dB at 271 Hz |
+| Peak | +17.4 dB at 1818 Hz, 0.6 octave |
+| Peak | +7.9 dB at 3960 Hz, 1.3 octaves |
+| Distortion curve (in, out dB) | (-84,-84) (-42,-66) (-18,-18) (0,-8) |
+
+- The EQ is checked: against the raw/finished pairs, median correlation rose from 0.65 to 0.90, with 1.7 dB rms tone error from 125 Hz to 10 kHz.
+- The distortion is **not** confirmed. Adding it as decoded did not improve the match. Tune it by ear and against the pairs.
+- An apparent bypass flag beside each plugin suggests the pitch shift and ExpressFX stages were off. Inferred, not proven.
+
+### Radio wrapper
+
+- Intro `MsgIntro.wav` and outro `MsgOutro.wav` go on after normalizing, so they are not changed by it. Both match finished files exactly.
+- The outro in the reference folder is the `E:\Misc` one with about 0.1 s of near silence in front. Use the reference copy.
+- Static is optional and off by default. `Static.wav` was detected in 12 of 256 sampled in-mission lines. Fainter static could have been missed.
+
+### Vasudan
+
+- Ring modulation of the full mix: multiply by a 105 Hz sine at 0.8 amplitude.
+- `ZodSpeech.veg` has two effect chains (EQ plus distortion). Which track each belongs to is not worked out yet, and none of this has been compared with finished Vasudan lines.
+
+### Trim and loudness
+
+- Trim silence below -48 dB.
+- ReplayGain normalize: the macros use +5 for Standard and +15 for Radio. The Vasudan Standard macro does not normalize; confirm by measuring finished files.
+- The old Radio macros cut 0.246 s and 0.146 s off the ends to remove intro and outro clips already added in Vegas. QtVox adds them once, so it does not need this.
+
+## TTS
+
+Piper: neural, runs offline. Keep it behind a small interface so another engine can be added, and always allow importing audio made elsewhere.
+
+- Maintained repo: https://github.com/OHF-Voice/piper1-gpl, GPL-3.0, compatible with a GPL v3 QtVox. The older MIT `rhasspy/piper` is archived.
+- The voice does not need to be British or male. Choose on pronunciation and overall sound. The current voice was only the best found on that site.
+- Audition English voices of any accent or gender, using the same BtA lines, both dry and through the full Vasudan chain. Check each voice's license first.
+- Voices checked so far: `northern_english_male` (CC BY-SA 4.0, 63 MB) and `alan` (model card says all rights reserved, no commercial use). **Do not ship or default to `alan`.**
+- No other voices or licenses are checked yet, including all en_US voices.
+- Open: whether prebuilt Windows and Linux binaries exist. That decides between linking the C/C++ library and running Piper as a separate program.
+- `ai-voice-example.wav` is the quality bar, not a voice to imitate.
+- Voice, speed, and variation are settings, per species profile with a per-line override. Any species can use TTS.
+- Voices are downloaded on request, not bundled.
+
+## Setup
+
+Proposed to match QtVP: Qt 6.8.3, CMake, C++17, GPL v3, Windows and Linux, `.ui` forms, tag-triggered release workflow.
+
+- Audio processing goes in its own library with no widgets, so tests and batch export can use it directly.
+- Internal format: 44.1 kHz mono float.
+- Decode with Qt Multimedia. OGG writing needs libvorbis; confirm before relying on Qt's encoder.
+
+## Phases
+
+1. **Scaffold.** CMake project, empty main window, theme, CI.
+2. **Audio core.** Load, trim, normalize, preset-driven stage chain, Terran Radio and Standard presets, OGG export. Compare with the 14 raw/finished pairs.
+3. **Projects and batch.** Project file, line list, preview, batch processing and export.
+4. **Script import.** FRED scripts, CSV, review table, matching recordings.
+5. **Vasudan.** Ring modulation and effect chains, snippet library, auto-placement, then the timeline editor. Compare with finished Vasudan lines.
+6. **TTS.** Voice audition first, then integration, text cleanup, and pronunciation list.
+7. **Configuration UI.** Preset, species profile, and snippet pack editors, import and export. The data model exists from phase 2.
+8. **Polish and release.**
+
+## Open questions
+
+- Lead time and break length that sound right.
+- Which Piper voice sounds best.
+- Whether Vasudan persona lines and mission lines were all made the same way.
+
+## Working conventions
+
+Carried over from QtVP:
+
+- The user builds. Do not run builds to verify; check statically and ask.
+- Commit and push only when asked. Short imperative subject, wrapped body explaining why, no attribution lines.
+- No em or en dashes anywhere. American spelling.
+- Terse comments, 4-space indentation, `m_` member prefix, connections in code with function-pointer syntax.
+- When a phase or decision changes, update this file in the same commit.
+- Keep `README.md` current as features land, in the same commit.
