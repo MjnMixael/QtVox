@@ -3,6 +3,7 @@
 #include <QColor>
 #include <QDir>
 #include <QFileInfo>
+#include <QHash>
 
 #include <algorithm>
 #include <functional>
@@ -66,7 +67,52 @@ void LineListModel::setTreatment(const QList<int>& rows, Treatment treatment)
 void LineListModel::setAudio(int row, const QString& path)
 {
     m_project->lines[size_t(row)].audioPath = path;
+    m_project->lines[size_t(row)].audioOutdated = false;
     lineEdited(row);
+}
+
+void LineListModel::acceptAudio(const QList<int>& rows)
+{
+    for (const int row : rows) {
+        Line& line = m_project->lines[size_t(row)];
+        if (!line.audioOutdated)
+            continue;
+        line.audioOutdated = false;
+        lineEdited(row);
+    }
+}
+
+void LineListModel::importRows(const QList<ImportRow>& rows)
+{
+    QHash<QString, int> existing;
+    for (int i = 0; i < rowCount(); ++i)
+        existing.insert(m_project->lines[size_t(i)].fileName.toLower(), i);
+
+    std::vector<Line> added;
+    for (const ImportRow& row : rows) {
+        if (!row.include)
+            continue;
+        if (row.action == ImportRow::Action::Add) {
+            Line line;
+            line.fileName = row.fileName;
+            line.text = row.text;
+            line.speaker = row.speaker;
+            line.species = row.species;
+            line.treatment = row.treatment;
+            added.push_back(line);
+        } else if (row.action == ImportRow::Action::UpdateText) {
+            const int index = existing.value(row.fileName.toLower());
+            Line& line = m_project->lines[size_t(index)];
+            // Audio added before its script had no text to disagree with
+            if (!line.audioPath.isEmpty() && !line.text.isEmpty())
+                line.audioOutdated = true;
+            line.text = row.text;
+            if (line.speaker.isEmpty())
+                line.speaker = row.speaker;
+            lineEdited(index);
+        }
+    }
+    addLines(std::move(added));
 }
 
 void LineListModel::applyResult(const ExportResult& result)
@@ -115,17 +161,15 @@ QVariant LineListModel::data(const QModelIndex& index, int role) const
         if (index.column() == TreatmentColumn)
             return QStringList{ treatmentName(Treatment::Radio), treatmentName(Treatment::Standard) };
         if (index.column() == Species) {
-            QStringList names;
-            for (const SpeciesProfile& profile : Project::profiles())
-                names.append(profile.name);
-            return names;
+            return Project::speciesNames();
         }
         return QVariant();
     }
 
     if (role == Qt::ToolTipRole) {
         if (index.column() == Status)
-            return line.error;
+            return status == LineStatus::TextChanged
+                ? tr("The text changed after this audio was made. Choose new audio, or use Keep Audio.") : line.error;
         if (index.column() == Audio)
             return QDir::toNativeSeparators(line.audioPath);
         if (index.column() == Text)
@@ -139,7 +183,7 @@ QVariant LineListModel::data(const QModelIndex& index, int role) const
             return QColor(214, 84, 84);
         if (status == LineStatus::Exported)
             return QColor(64, 160, 96);
-        if (status == LineStatus::Changed)
+        if (status == LineStatus::Changed || status == LineStatus::TextChanged)
             return QColor(200, 134, 40);
         return QVariant();
     }
@@ -151,6 +195,8 @@ QVariant LineListModel::data(const QModelIndex& index, int role) const
         return line.fileName;
     case Text:
         return role == Qt::DisplayRole ? line.text.simplified() : line.text;
+    case Speaker:
+        return line.speaker;
     case Species:
         return line.species;
     case TreatmentColumn:
@@ -161,6 +207,7 @@ QVariant LineListModel::data(const QModelIndex& index, int role) const
         switch (status) {
         case LineStatus::NeedsAudio: return tr("Needs audio");
         case LineStatus::AudioMissing: return tr("Audio missing");
+        case LineStatus::TextChanged: return tr("Text changed");
         case LineStatus::Ready: return tr("Ready");
         case LineStatus::Exported: return tr("Exported");
         case LineStatus::Changed: return tr("Changed since export");
@@ -179,6 +226,7 @@ QVariant LineListModel::headerData(int section, Qt::Orientation orientation, int
     switch (section) {
     case FileName: return tr("File Name");
     case Text: return tr("Text");
+    case Speaker: return tr("Speaker");
     case Species: return tr("Species");
     case TreatmentColumn: return tr("Treatment");
     case Audio: return tr("Audio");
@@ -204,10 +252,7 @@ bool LineListModel::setData(const QModelIndex& index, const QVariant& value, int
 
     switch (index.column()) {
     case FileName: {
-        // Names often come with an extension; the export format decides that here
-        QString name = text.trimmed();
-        if (name.endsWith(".ogg", Qt::CaseInsensitive) || name.endsWith(".wav", Qt::CaseInsensitive))
-            name.chop(4);
+        const QString name = Project::withoutAudioExtension(text);
         if (name == line.fileName || !Project::fileNameProblem(name).isEmpty())
             return false;
         line.fileName = name;
@@ -217,6 +262,11 @@ bool LineListModel::setData(const QModelIndex& index, const QVariant& value, int
         if (text == line.text)
             return false;
         line.text = text;
+        break;
+    case Speaker:
+        if (text == line.speaker)
+            return false;
+        line.speaker = text;
         break;
     case Species:
         if (text == line.species)

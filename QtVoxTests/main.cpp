@@ -1,7 +1,9 @@
 // Developer tests, not shipped. The window tests run the real MainWindow; use
 // QT_QPA_PLATFORM=offscreen to run them without a display.
 // Set QTVOX_TEST_SCREENSHOTS to a folder to keep pictures of the window, and
-// QTVOX_TEST_AUDIO to a folder of recordings to export those too.
+// QTVOX_TEST_AUDIO to a folder of recordings to export those too. QTVOX_TEST_SCRIPTS is a
+// folder of FRED scripts, each with a .json of the same name holding what it should read
+// as: { template, lines: [{ section (0 to 3), file, text, persona }] }.
 
 #include <QtTest>
 
@@ -11,10 +13,15 @@
 #include <QCheckBox>
 #include <QDir>
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLabel>
 #include <QMediaDevices>
 #include <QMediaPlayer>
 #include <QMessageBox>
+#include <QPlainTextEdit>
+#include <QPushButton>
 #include <QSettings>
 #include <QTableView>
 #include <QTemporaryDir>
@@ -22,12 +29,17 @@
 #include <QToolButton>
 
 #include <cmath>
+#include <functional>
 
 #include "Audio/AudioFile.h"
+#include "Models/ImportModel.h"
 #include "Models/LineListModel.h"
 #include "Project/LineExport.h"
 #include "Project/Project.h"
+#include "Script/ScriptFile.h"
+#include "Script/ScriptImport.h"
 #include "Theme.h"
+#include "Windows/ImportDialog.h"
 #include "Windows/MainWindow.h"
 #include "Windows/ProjectSettingsDialog.h"
 
@@ -84,6 +96,13 @@ private slots:
     void projectRejectsBadFiles();
     void fileNames();
     void planChecksLines();
+    void decodesText();
+    void readsFredScripts();
+    void readsRealScripts();
+    void readsCsv();
+    void checksImportRows();
+    void matchesRecordings();
+    void windowImports();
     void windowExports();
     void windowPreviews();
     void windowPlays();
@@ -210,6 +229,261 @@ void QtVoxTests::planChecksLines()
     const LineExport::Plan wav = LineExport::plan(project, { 0 }, LineExport::Existing::Replace);
     QCOMPARE(wav.jobs.size(), 0);
     QCOMPARE(wav.failures.size(), 1);
+}
+
+namespace {
+
+const char* const Script =
+    "test.fs2\nThe Mission\n\n"
+    "\n\nBriefings\n---------\n\n"
+    "Sender: <no sender specified>\nPersona: <no persona specified>\nFile: t_br01.ogg\nMessage: Pilots.\n\nTwo paragraphs.\n\n\n"
+    "\n\nMessages\n--------\n\n"
+    "Sender: Alpha 2\nPersona: Wingman 1\nFile: t_ms01.ogg\nMessage: On it, \"sir\".\n\n\n"
+    "Sender: Astarte\nPersona: Ast-VP1\nFile: t_ms02.wav\nMessage: A gap.\n\n\n\nStill the same message.\n\n\n"
+    "Sender: <none>\nPersona: <none>\nFile: none.wav\nMessage: No file.\n\n\n"
+    "Sender: Alpha 3\nPersona: <none>\nFile: t_ms01.ogg\nMessage: On it, \"sir\".\n\n\n"
+    "Sender: Alpha 3\nPersona: <none>\nFile: T_MS01.ogg\nMessage: Different.\n\n\n"
+    "Sender: Alpha 4\nPersona: <none>\nFile: t_ms03.ogg\nMessage: \n\n\n";
+
+} // namespace
+
+void QtVoxTests::decodesText()
+{
+    QCOMPARE(ScriptFile::decode("a\r\nb\rc"), "a\nb\nc");
+    QCOMPARE(ScriptFile::decode("\xEF\xBB\xBF" "caf\xC3\xA9"), QString::fromUtf8("caf\xC3\xA9"));
+    QCOMPARE(ScriptFile::decode("it\x92s caf\xE9"), QString::fromUtf8("it\xE2\x80\x99s caf\xC3\xA9"));
+}
+
+void QtVoxTests::readsFredScripts()
+{
+    using Section = ScriptLine::Section;
+    QVERIFY(ScriptFile::looksLikeFred(Script));
+    const ScriptContents read = ScriptFile::readFred(Script, ScriptFile::defaultTemplate());
+    QVERIFY2(read.error.isEmpty(), qPrintable(read.error));
+    QVERIFY2(read.unread.isEmpty(), qPrintable(read.unread.join('|')));
+    QCOMPARE(read.lines.size(), 7);
+    QVERIFY(read.lines[0].section == Section::Briefing);
+    QCOMPARE(read.lines[0].text, "Pilots.\n\nTwo paragraphs.");
+    QVERIFY(read.lines[0].sender.isEmpty() && read.lines[0].persona.isEmpty());
+    QVERIFY(read.lines[1].section == Section::Message);
+    QCOMPARE(read.lines[1].sender, "Alpha 2");
+    QCOMPARE(read.lines[2].text, "A gap.\n\n\n\nStill the same message.");
+    QVERIFY(read.lines[6].text.isEmpty());
+
+    // The wrong format says so and does not guess
+    QVERIFY(!ScriptFile::readFred(Script, "Who: $sender\nWave: $filename\nSays: $message").error.isEmpty());
+    QVERIFY(!ScriptFile::readFred(Script, "$message").error.isEmpty());
+    QVERIFY(!ScriptFile::readFred("", ScriptFile::defaultTemplate()).error.isEmpty());
+
+    // Characters that mean something to a regular expression
+    const ScriptContents odd = ScriptFile::readFred(
+        "m.fs2\nM\n\n\n\nMessages\n--------\n\n(a.ogg)* $5+ Hi there\n\n\n(b.ogg)* $5+ Bye\n\n\n", "($filename)* $5+ $message");
+    QCOMPARE(odd.lines.size(), 2);
+    QCOMPARE(odd.lines[0].text, "Hi there");
+}
+
+void QtVoxTests::readsRealScripts()
+{
+    const QString folder = qEnvironmentVariable("QTVOX_TEST_SCRIPTS");
+    if (folder.isEmpty())
+        QSKIP("QTVOX_TEST_SCRIPTS is not set");
+    int count = 0, lines = 0;
+    for (const QFileInfo& info : QDir(folder).entryInfoList({ "*.txt" }, QDir::Files)) {
+        QFile script(info.absoluteFilePath());
+        QFile answers(info.absoluteFilePath().chopped(4) + ".json");
+        QVERIFY(script.open(QIODevice::ReadOnly) && answers.open(QIODevice::ReadOnly));
+        const QJsonObject expected = QJsonDocument::fromJson(answers.readAll()).object();
+        const ScriptContents read = ScriptFile::readFred(ScriptFile::decode(script.readAll()), expected["template"].toString());
+        QVERIFY2(read.error.isEmpty(), qPrintable(info.fileName() + ": " + read.error));
+        QVERIFY2(read.unread.isEmpty(), qPrintable(info.fileName() + ": " + read.unread.value(0).left(200)));
+        const QJsonArray array = expected["lines"].toArray();
+        QVERIFY2(read.lines.size() == array.size(), qPrintable(QString("%1: %2 of %3").arg(info.fileName())
+            .arg(read.lines.size()).arg(array.size())));
+        for (int i = 0; i < array.size(); ++i) {
+            const QJsonObject line = array[i].toObject();
+            QCOMPARE(read.lines[i].fileName, line["file"].toString());
+            QCOMPARE(read.lines[i].text, line["text"].toString());
+            QCOMPARE(read.lines[i].persona, line["persona"].toString());
+            QCOMPARE(int(read.lines[i].section), line["section"].toInt() + 1);
+        }
+        ++count;
+        lines += int(array.size());
+    }
+    QVERIFY(count > 0);
+    qInfo("%d scripts, %d lines", count, lines);
+}
+
+void QtVoxTests::readsCsv()
+{
+    const auto rows = ScriptFile::readCsv("File Name,Text,Character,Treatment\n"
+        "a.ogg,\"Hello, \"\"pilot\"\".\nGo.\",Alpha 1,Standard\n\n b.ogg , Plain ,,\n");
+    QCOMPARE(rows.size(), 3);
+    const ScriptFile::CsvColumns columns = ScriptFile::guessColumns(rows);
+    QVERIFY(columns.hasHeader);
+    const ScriptContents read = ScriptFile::linesFromCsv(rows, columns);
+    QCOMPARE(read.lines.size(), 2);
+    QCOMPARE(read.lines[0].text, "Hello, \"pilot\".\nGo.");
+    QCOMPARE(read.lines[0].sender, "Alpha 1");
+    QCOMPARE(read.lines[1].fileName, "b.ogg");
+    QCOMPARE(read.lines[1].text, "Plain");
+    const auto made = ScriptImport::makeRows(read.lines, {});
+    QVERIFY(made.rows[0].treatment == Treatment::Standard && made.rows[1].treatment == Treatment::Radio);
+
+    // Tabs, commas in the text, no headings, and the text first
+    const auto tabs = ScriptFile::readCsv("Hello, there, pilot\tx_01\nAnd you too\tx_02");
+    const ScriptFile::CsvColumns guess = ScriptFile::guessColumns(tabs);
+    QVERIFY(!guess.hasHeader);
+    QCOMPARE(guess.text, 0);
+    QCOMPARE(guess.fileName, 1);
+    QCOMPARE(ScriptFile::linesFromCsv(tabs, guess).lines.size(), 2);
+    QVERIFY(!ScriptFile::linesFromCsv({}, {}).error.isEmpty());
+}
+
+void QtVoxTests::checksImportRows()
+{
+    using Action = ImportRow::Action;
+    const ScriptContents read = ScriptFile::readFred(Script, ScriptFile::defaultTemplate());
+    ScriptImport::Rows made = ScriptImport::makeRows(read.lines, ScriptImport::defaultVasudanWords());
+    QCOMPARE(made.repeats, 1);
+    QCOMPARE(made.rows.size(), 6);
+    QVERIFY(made.rows[0].treatment == Treatment::Standard);
+    QVERIFY(made.rows[1].treatment == Treatment::Radio);
+    QCOMPARE(made.rows[1].species, "Terran");
+    QCOMPARE(made.rows[2].species, "Vasudan");
+    QCOMPARE(made.rows[2].fileName, "t_ms02");
+
+    Project project;
+    Line line;
+    line.fileName = "T_BR01";
+    line.text = "Old text";
+    project.lines.push_back(line);
+    line.fileName = "t_ms02";
+    line.text = made.rows[2].text;
+    project.lines.push_back(line);
+    ScriptImport::check(made.rows, project);
+    QVERIFY(made.rows[0].action == Action::UpdateText);
+    QVERIFY(made.rows[1].action == Action::Add);
+    QVERIFY(made.rows[2].action == Action::Unchanged);
+    QVERIFY(made.rows[3].action == Action::Blocked);   // none.wav
+    ScriptLine empty;
+    empty.fileName = "EmptyMsg.wav";
+    QVERIFY(ScriptImport::makeRows({ empty }, {}).rows[0].fileName.isEmpty());
+    QVERIFY(made.rows[4].action == Action::Blocked);   // Same name, other text
+    QVERIFY(made.rows[5].action == Action::Add && !made.rows[5].note.isEmpty());
+
+    // Leaving the first out frees its name
+    made.rows[1].include = false;
+    ScriptImport::check(made.rows, project);
+    QVERIFY(made.rows[4].action == Action::Add);
+}
+
+void QtVoxTests::matchesRecordings()
+{
+    QVERIFY(QDir(m_dir.path()).mkpath("takes/sub"));
+    QVERIFY(QDir(m_dir.path()).mkpath("takes/out"));
+    for (const char* name : { "takes/A1.wav", "takes/sub/a2.wav", "takes/a3.wav", "takes/sub/a3.wav", "takes/extra.wav",
+             "takes/have.wav", "takes/out/a4.wav" })
+        writeAudio(name, 0.2);
+    Project project;
+    project.exportSettings.folder = path("takes/out");
+    for (const char* name : { "a1", "a2", "a3", "a4", "have" }) {
+        Line line;
+        line.fileName = name;
+        project.lines.push_back(line);
+    }
+    project.lines[4].audioPath = path("takes/extra.wav");
+    const ScriptImport::Matches matches = ScriptImport::matchRecordings(project, path("takes"));
+    QCOMPARE(matches.audio.size(), 2);
+    QCOMPARE(matches.audio[1].first, 1);
+    QVERIFY(matches.audio[1].second.endsWith("sub/a2.wav"));
+    QCOMPARE(matches.ambiguous, QStringList("a3"));
+    QCOMPARE(matches.unusedFiles.size(), 1);
+}
+
+void QtVoxTests::windowImports()
+{
+    QFile file(path("script.txt"));
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(Script);
+    file.close();
+    writeAudio("audio/t_ms01.wav");
+
+    MainWindow window;
+    window.resize(1100, 700);
+    window.show();
+
+    // Fix a line in the review window, then import
+    const auto withDialog = [](const std::function<void(ImportDialog*)>& action) {
+        QTimer::singleShot(200, qApp, [action] {
+            auto* dialog = qobject_cast<ImportDialog*>(QApplication::activeModalWidget());
+            if (dialog)
+                action(dialog);
+        });
+    };
+    QString summary;
+    withDialog([&](ImportDialog* dialog) {
+        auto* model = dialog->findChild<ImportModel*>();
+        summary = dialog->findChild<QLabel*>("summary")->text();
+        screenshot(*dialog, "import");
+        model->setData(model->index(3, ImportModel::FileName), "t_fixed.ogg");
+        QCOMPARE(model->importCount(), 5);
+        dialog->accept();
+    });
+    window.importScript(path("script.txt"));
+    QVERIFY(summary.contains("4 new"));
+    auto* model = window.findChild<LineListModel*>();
+    QCOMPARE(model->rowCount(), 5);
+    QCOMPARE(cell(window, 0, LineListModel::TreatmentColumn), "Standard");
+    QCOMPARE(cell(window, 1, LineListModel::Speaker), "Alpha 2 (Wingman 1)");
+    QCOMPARE(cell(window, 1, LineListModel::Status), "Needs audio");
+    QCOMPARE(cell(window, 2, LineListModel::Species), "Vasudan");
+    QCOMPARE(cell(window, 3, LineListModel::FileName), "t_fixed");
+
+    // Typing a bad format shows the problem and blocks the import; it is not remembered
+    withDialog([&](ImportDialog* dialog) {
+        dialog->findChild<QPlainTextEdit*>("templateEdit")->setPlainText("nothing");
+        dialog->accept();
+        QVERIFY(dialog->isVisible());
+        QVERIFY(dialog->findChild<QLabel*>("summary")->text().contains("$filename"));
+        dialog->reject();
+    });
+    window.importScript(path("script.txt"));
+    QCOMPARE(model->rowCount(), 5);
+
+    QVERIFY(QDir(m_dir.path()).mkpath("one"));
+    writeAudio("one/t_ms01.wav");
+    window.matchRecordings(path("one"));
+    QCOMPARE(cell(window, 1, LineListModel::Status), "Ready");
+
+    // An updated script changes the text, keeps the audio, and flags it
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(QByteArray(Script).replace("On it, \"sir\".", "On my way."));
+    file.close();
+    QVERIFY(model->setData(model->index(1, LineListModel::TreatmentColumn), "Standard"));
+    withDialog([&](ImportDialog* dialog) {
+        summary = dialog->findChild<QLabel*>("summary")->text();
+        screenshot(*dialog, "reimport");
+        dialog->accept();
+    });
+    window.importScript(path("script.txt"));
+    QVERIFY(summary.contains("1 with changed text"));
+    QCOMPARE(cell(window, 1, LineListModel::Text), "On my way.");
+    QCOMPARE(cell(window, 1, LineListModel::Audio), "t_ms01.wav");
+    QCOMPARE(cell(window, 1, LineListModel::Status), "Text changed");
+    QCOMPARE(cell(window, 1, LineListModel::TreatmentColumn), "Standard");
+    model->acceptAudio({ 1 });
+    QCOMPARE(cell(window, 1, LineListModel::Status), "Ready");
+    screenshot(window, "imported");
+
+    // A real script, for a look at a full window
+    const QString folder = qEnvironmentVariable("QTVOX_TEST_SCRIPTS");
+    if (!folder.isEmpty()) {
+        withDialog([&](ImportDialog* dialog) {
+            screenshot(*dialog, "import_real");
+            dialog->reject();
+        });
+        window.importScript(QDir(folder).filePath("bta2_m1_05_0.txt"));
+    }
 }
 
 void QtVoxTests::windowExports()

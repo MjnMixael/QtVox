@@ -2,6 +2,7 @@
 
 #include <QList>
 #include <QString>
+#include <QStringList>
 
 #include <vector>
 
@@ -15,14 +16,16 @@ struct Line {
 
     QString fileName;       // Output name, no extension
     QString text;
+    QString speaker;
     QString species = "Terran";
     Treatment treatment = Treatment::Radio;
     QString audioPath;      // Absolute; empty until there is audio
+    bool audioOutdated = false; // The script changed after the audio was made
     QString exportKey;      // What the last export was made from; empty if never exported
     QString error;          // Why the last export failed; not saved
 };
 
-enum class LineStatus { NeedsAudio, AudioMissing, Ready, Exported, Changed, Failed };
+enum class LineStatus { NeedsAudio, AudioMissing, TextChanged, Ready, Exported, Changed, Failed };
 
 struct ExportSettings {
     enum class Format { Ogg, Wav };
@@ -50,6 +53,8 @@ public:
     bool save(const QString& path, QString* error = nullptr) const;
 
     static const QList<SpeciesProfile>& profiles();
+    // Includes species that cannot be processed yet
+    static QStringList speciesNames();
     static quint64 nextLineId();
 
     // nullptr if the species is unknown
@@ -64,4 +69,7 @@ public:
 
     // Empty if the name can be used for an output file
     static QString fileNameProblem(const QString& name);
+
+    // Scripts and people often add one; the export format decides it instead
+    static QString withoutAudioExtension(const QString& name);
 };

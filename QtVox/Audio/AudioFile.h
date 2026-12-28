@@ -2,11 +2,15 @@
 
 #include <QByteArray>
 #include <QString>
+#include <QStringList>
 
 #include "Audio/AudioBuffer.h"
 
 // Reads and writes audio files. Paths may be Qt resources (":/...") when reading.
 namespace AudioFile {
+
+// What load() can read, in lower case without the dot
+const QStringList& extensions();
 
 // WAV, OGG Vorbis, MP3, or FLAC, by content rather than extension.
 // Converts to mono at SampleRate. Returns false and sets error on failure.

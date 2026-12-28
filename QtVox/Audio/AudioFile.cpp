@@ -230,6 +230,12 @@ void appendPage(QByteArray& out, const ogg_page& page)
 
 } // namespace
 
+const QStringList& AudioFile::extensions()
+{
+    static const QStringList list{ "wav", "ogg", "mp3", "flac" };
+    return list;
+}
+
 bool AudioFile::load(const QString& path, AudioBuffer& buffer, QString* error)
 {
     QFile file(path);

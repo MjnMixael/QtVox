@@ -8,6 +8,7 @@
 
 #include "Project/LineExport.h"
 #include "Project/Project.h"
+#include "Script/ScriptImport.h"
 
 // The project's lines as a table. All edits to lines go through here.
 class LineListModel : public QAbstractTableModel
@@ -15,7 +16,7 @@ class LineListModel : public QAbstractTableModel
     Q_OBJECT
 
 public:
-    enum Column { FileName, Text, Species, TreatmentColumn, Audio, Status, ColumnCount };
+    enum Column { FileName, Text, Speaker, Species, TreatmentColumn, Audio, Status, ColumnCount };
 
     // The choices for a combo box editor, as a QStringList
     static constexpr int ChoicesRole = Qt::UserRole;
@@ -29,6 +30,10 @@ public:
     void removeRows(QList<int> rows);
     void setTreatment(const QList<int>& rows, Treatment treatment);
     void setAudio(int row, const QString& path);
+    // The audio is right for the current text after all
+    void acceptAudio(const QList<int>& rows);
+    // Adds and updates the included rows. Existing lines keep everything but their text.
+    void importRows(const QList<ImportRow>& rows);
     void applyResult(const ExportResult& result);
 
     // Looks at the files again; call when they or the export settings may have changed

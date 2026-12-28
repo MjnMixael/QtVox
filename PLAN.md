@@ -21,6 +21,9 @@ A Qt app that turns a recorded or generated voice line into a finished FreeSpace
 | Older variants (gap filling only) | `E:\Misc` |
 | Finished lines | `E:\FreeSpaceOpen\FS2\BtA-999.0.0-DevEnv\bta_voice\data\voice` |
 | Raw Terran takes | `E:\BtAVoice\Elias Pendergast` (14 match finished `special` files by name) |
+| Vasudan lines, stage unknown | `E:\VasudanMacro` (381, dated 2023; all have a finished file of the same name with different contents) |
+| FRED source (script format) | `E:\FSO-Code\fred2\voiceactingmanager.cpp` |
+| Real missions | `E:\FreeSpaceOpen\FS2\BtA-999.0.0-DevEnv\bta_core\data\missions` |
 | Sibling app, same setup | `E:\QtVP` |
 
 ## Workflow in the app
@@ -58,14 +61,14 @@ A table opens before anything is generated:
 
 - Columns: include, filename, text, speaker, section, species, treatment, status, warnings.
 - Filename and text are always visible and editable. Filter and bulk edit the rest.
-- Warnings: missing or duplicate filename, `none.wav` placeholders, empty text, output file already exists.
+- Warnings: missing or duplicate filename, `none.wav` and `emptymsg.wav` placeholders (both mean no voice to the engine), empty text. A repeat with the same filename and text is left out and counted.
 - Treatment comes from the section: Messages are Radio, the others are Standard.
-- Species comes from rules matching sender or persona, for example a `Vasudan` persona. Unmatched lines are Terran and easy to filter.
+- Species comes from words to look for in the sender or persona. The default is `Vasudan, -VP`, because BtA personas look like `Ast-VP1`. Most BtA messages have no persona, so expect to set some by hand. Unmatched lines are Terran and easy to filter.
 - Importing an updated script matches lines by filename, keeps finished work, and marks lines whose text changed.
 
 ### Text cleanup for TTS
 
-Display text and spoken text are stored separately. Strip FreeSpace color codes and flag variables such as `$callsign`, which cannot be spoken. A per-project pronunciation list (word, say it as) covers names like Vasudan ships.
+Display text and spoken text are stored separately. Strip FreeSpace color codes and HTML (BtA briefings start with `!html` and hold tags; headings such as the place and date are in there too), and flag variables such as `$callsign`, which cannot be spoken. A per-project pronunciation list (word, say it as) covers names like Vasudan ships.
 
 ### Matching recordings
 
@@ -220,7 +223,11 @@ Proposed to match QtVP: Qt 6.8.3, CMake, C++17, GPL v3, Windows and Linux, `.ui`
 - `QtVoxCore` has no widgets: `Audio` and `Project` (`Project` loads and saves `.qtvox` JSON with relative paths, `LineExport` plans and runs exports). `QtVoxGui` has the windows, models, and widgets, shared by the app and `QtVoxTests`.
 - A line stores the key of its last export (source file size and time, preset, format), which is how "changed since export" is found.
 - `QtVoxTests` drives the real window. Offscreen needs `QT_QPA_PLATFORM=offscreen` and `QT_QPA_PLATFORM_PLUGIN_PATH` set to Qt's own `plugins/platforms`, or Qt stops on an error dialog. Output only shows with `-o <file>,txt`. `QTVOX_TEST_AUDIO` adds a folder of real recordings.
-- Only the Terran species exists. Beeps and presets are built in until phase 7.
+- Phase 4 is done on Windows but the user has not tried it. `Script` in `QtVoxCore` has `ScriptFile` (reads FRED and CSV) and `ScriptImport` (decides what each line would do, matches recordings). `ImportDialog` is the review window.
+- FRED scripts were checked against 65 real missions (5,791 lines) written out by a throwaway script that follows `voiceactingmanager.cpp`, in the default format and a custom one. No script exported by FRED itself has been tried. `QTVOX_TEST_SCRIPTS` points the test at such a folder.
+- An updated script changes only a line's text. A line that already had audio becomes "text changed" until it gets new audio or the user picks Keep Audio.
+- Vasudan can be set on a line but not processed until phase 5.
+- Only the Terran species can be processed. Beeps and presets are built in until phase 7.
 
 ## Phases
 

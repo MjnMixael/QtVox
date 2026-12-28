@@ -82,6 +82,10 @@ qt_add_library(QtVoxCore STATIC
     QtVox/Project/LineExport.h
     QtVox/Project/Project.cpp
     QtVox/Project/Project.h
+    QtVox/Script/ScriptFile.cpp
+    QtVox/Script/ScriptFile.h
+    QtVox/Script/ScriptImport.cpp
+    QtVox/Script/ScriptImport.h
     QtVox/Dependencies/dr_libs/dr_libs.cpp
 )
 qt_add_resources(QtVoxCore "clips"
@@ -109,20 +113,25 @@ endif()
 qt_add_library(QtVoxGui STATIC
     QtVox/Theme.cpp
     QtVox/Theme.h
+    QtVox/Models/ImportModel.cpp
     QtVox/Models/LineListModel.cpp
     QtVox/Widgets/ChoiceDelegate.cpp
     QtVox/Widgets/WaveformView.cpp
+    QtVox/Windows/ImportDialog.cpp
     QtVox/Windows/MainWindow.cpp
     QtVox/Windows/OptionsDialog.cpp
     QtVox/Windows/ProjectSettingsDialog.cpp
     # Q_OBJECT headers (AUTOMOC)
+    QtVox/Models/ImportModel.h
     QtVox/Models/LineListModel.h
     QtVox/Widgets/ChoiceDelegate.h
     QtVox/Widgets/WaveformView.h
+    QtVox/Windows/ImportDialog.h
     QtVox/Windows/MainWindow.h
     QtVox/Windows/OptionsDialog.h
     QtVox/Windows/ProjectSettingsDialog.h
     # Designer forms (AUTOUIC)
+    QtVox/Forms/ImportDialog.ui
     QtVox/Forms/MainWindow.ui
     QtVox/Forms/OptionsDialog.ui
     QtVox/Forms/ProjectSettingsDialog.ui

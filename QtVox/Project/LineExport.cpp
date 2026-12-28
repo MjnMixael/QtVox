@@ -43,7 +43,7 @@ LineExport::Plan LineExport::plan(const Project& project, const QList<int>& rows
         if (problem.isEmpty() && names.value(line.fileName.toLower()) > 1)
             problem = tr("Another line has the same file name.");
         if (problem.isEmpty() && !preset)
-            problem = tr("QtVox does not know the species \"%1\".").arg(line.species);
+            problem = tr("QtVox cannot process %1 lines yet.").arg(line.species);
         if (problem.isEmpty() && line.audioPath.isEmpty())
             problem = tr("The line has no audio.");
         const QString output = project.outputPath(line);

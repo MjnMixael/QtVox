@@ -8,6 +8,7 @@
 #include <QDesktopServices>
 #include <QDir>
 #include <QDragEnterEvent>
+#include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QHeaderView>
@@ -29,8 +30,10 @@
 #include <numeric>
 
 #include "Audio/AudioFile.h"
+#include "Models/ImportModel.h"
 #include "Models/LineListModel.h"
 #include "Widgets/ChoiceDelegate.h"
+#include "Windows/ImportDialog.h"
 #include "Windows/OptionsDialog.h"
 #include "Windows/ProjectSettingsDialog.h"
 
@@ -38,12 +41,6 @@ namespace {
 
 constexpr int MaxRecentFiles = 10;
 constexpr int MaxErrorsShown = 15;
-
-const QStringList& audioExtensions()
-{
-    static const QStringList list{ "wav", "ogg", "mp3", "flac" };
-    return list;
-}
 
 QString audioFilter()
 {
@@ -62,7 +59,13 @@ bool isProject(const QString& path)
 
 bool isAudio(const QString& path)
 {
-    return audioExtensions().contains(QFileInfo(path).suffix().toLower());
+    return AudioFile::extensions().contains(QFileInfo(path).suffix().toLower());
+}
+
+bool isScript(const QString& path)
+{
+    static const QStringList list{ "txt", "csv", "tsv" };
+    return list.contains(QFileInfo(path).suffix().toLower());
 }
 
 // FreeSpace voice folders say which treatment belongs in them
@@ -79,7 +82,7 @@ QStringList localPaths(const QMimeData* mime)
     const QList<QUrl> urls = mime->urls();
     for (const QUrl& url : urls) {
         const QString path = url.toLocalFile();
-        if (isAudio(path) || isProject(path))
+        if (isAudio(path) || isProject(path) || isScript(path) || QFileInfo(path).isDir())
             paths.append(path);
     }
     return paths;
@@ -153,6 +156,59 @@ void MainWindow::addAudioFiles(const QStringList& paths)
     m_model->addLines(std::move(lines));
     ui->lineTable->selectRow(first);
     statusBar()->showMessage(tr("Added %n line(s)", nullptr, int(paths.size())));
+}
+
+void MainWindow::importScript(const QString& path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        QMessageBox::warning(this, tr("Import Script"),
+            tr("Cannot open %1: %2").arg(QDir::toNativeSeparators(path), file.errorString()));
+        return;
+    }
+    ImportDialog dialog(path, file.readAll(), m_project, this);
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+    const QList<ImportRow> rows = dialog.rows();
+    const auto count = std::count_if(rows.begin(), rows.end(), ImportModel::willImport);
+    m_model->importRows(rows);
+    updateActions();
+    statusBar()->showMessage(tr("Imported %n line(s)", nullptr, int(count)));
+}
+
+void MainWindow::matchRecordings(const QString& folder)
+{
+    const ScriptImport::Matches matches = ScriptImport::matchRecordings(m_project, folder);
+    for (const auto& [row, path] : matches.audio)
+        m_model->setAudio(row, path);
+
+    QStringList details;
+    const auto list = [&details](const QString& heading, const QStringList& names) {
+        if (names.isEmpty())
+            return;
+        details.append(heading);
+        for (const QString& name : names.mid(0, MaxErrorsShown))
+            details.append("  " + name);
+        if (names.size() > MaxErrorsShown)
+            details.append("  " + tr("...and %n more", nullptr, int(names.size()) - MaxErrorsShown));
+    };
+    list(tr("Lines with more than one recording, left alone:"), matches.ambiguous);
+    QStringList unused;
+    for (const QString& path : matches.unusedFiles)
+        unused.append(QDir(folder).relativeFilePath(path));
+    list(tr("Recordings that match no line:"), unused);
+
+    const auto missing = std::count_if(m_project.lines.begin(), m_project.lines.end(),
+        [](const Line& line) { return line.audioPath.isEmpty(); });
+    const QString summary = tr("%n recording(s) matched.", nullptr, int(matches.audio.size())) + ' '
+        + tr("%n line(s) still need audio.", nullptr, int(missing));
+    statusBar()->showMessage(summary);
+    if (!details.isEmpty() || matches.audio.isEmpty()) {
+        auto* box = new QMessageBox(QMessageBox::Information, tr("Match Recordings"), summary, QMessageBox::Ok, this);
+        box->setInformativeText(details.join('\n'));
+        box->setAttribute(Qt::WA_DeleteOnClose);
+        box->open();
+    }
 }
 
 void MainWindow::exportRows(const QList<int>& rows, LineExport::Existing existing)
@@ -231,10 +287,25 @@ void MainWindow::dropEvent(QDropEvent* event)
     const QStringList paths = localPaths(event->mimeData());
     event->acceptProposedAction();
     const auto project = std::find_if(paths.begin(), paths.end(), isProject);
-    if (project != paths.end())
-        openProject(*project);
-    else
-        addAudioFiles(paths);
+    const auto script = std::find_if(paths.begin(), paths.end(), isScript);
+    // Let the drop finish first; these can open windows
+    QTimer::singleShot(0, this, [this, paths, project = project != paths.end() ? *project : QString(),
+                                    script = script != paths.end() ? *script : QString()] {
+        if (!project.isEmpty()) {
+            openProject(project);
+        } else if (!script.isEmpty()) {
+            importScript(script);
+        } else {
+            QStringList files;
+            for (const QString& path : paths) {
+                if (isAudio(path))
+                    files.append(path);
+                else
+                    matchRecordings(path);
+            }
+            addAudioFiles(files);
+        }
+    });
 }
 
 void MainWindow::setupIcons()
@@ -243,6 +314,7 @@ void MainWindow::setupIcons()
     ui->actionNew->setIcon(s->standardIcon(QStyle::SP_FileIcon));
     ui->actionOpen->setIcon(s->standardIcon(QStyle::SP_DialogOpenButton));
     ui->actionSave->setIcon(s->standardIcon(QStyle::SP_DialogSaveButton));
+    ui->actionImport->setIcon(s->standardIcon(QStyle::SP_FileDialogDetailedView));
     ui->actionAddAudio->setIcon(s->standardIcon(QStyle::SP_MediaVolume));
     ui->actionExportSelected->setIcon(s->standardIcon(QStyle::SP_DialogApplyButton));
     ui->actionExportAll->setIcon(s->standardIcon(QStyle::SP_DialogApplyButton));
@@ -257,6 +329,7 @@ void MainWindow::setupTable()
     QHeaderView* header = ui->lineTable->horizontalHeader();
     header->setSectionResizeMode(LineListModel::Text, QHeaderView::Stretch);
     header->resizeSection(LineListModel::FileName, 220);
+    header->resizeSection(LineListModel::Speaker, 130);
     header->resizeSection(LineListModel::Species, 90);
     header->resizeSection(LineListModel::TreatmentColumn, 90);
     header->resizeSection(LineListModel::Audio, 200);
@@ -275,6 +348,9 @@ void MainWindow::setupConnections()
     connect(ui->actionAddAudio, &QAction::triggered, this, &MainWindow::onAddAudio);
     connect(ui->actionAddLine, &QAction::triggered, this, &MainWindow::onAddLine);
     connect(ui->actionSetAudio, &QAction::triggered, this, &MainWindow::onSetAudio);
+    connect(ui->actionKeepAudio, &QAction::triggered, this, [this] { m_model->acceptAudio(selectedRows()); });
+    connect(ui->actionImport, &QAction::triggered, this, &MainWindow::onImport);
+    connect(ui->actionMatch, &QAction::triggered, this, &MainWindow::onMatch);
     connect(ui->actionRadio, &QAction::triggered, this,
         [this] { m_model->setTreatment(selectedRows(), Treatment::Radio); });
     connect(ui->actionStandard, &QAction::triggered, this,
@@ -291,13 +367,20 @@ void MainWindow::setupConnections()
     connect(ui->actionAboutQt, &QAction::triggered, qApp, &QApplication::aboutQt);
 
     connect(m_model, &LineListModel::edited, this, [this] { setModified(true); });
-    connect(m_model, &QAbstractItemModel::rowsInserted, this, &MainWindow::updateActions);
-    connect(m_model, &QAbstractItemModel::rowsRemoved, this, &MainWindow::updateActions);
+    const auto countChanged = [this] {
+        updateActions();
+        // The hint shown without a selection depends on whether there are lines
+        if (previewSource().isEmpty())
+            updatePreview();
+    };
+    connect(m_model, &QAbstractItemModel::rowsInserted, this, countChanged);
+    connect(m_model, &QAbstractItemModel::rowsRemoved, this, countChanged);
     connect(m_model, &QAbstractItemModel::dataChanged, this,
         [this] {
             // Exporting or editing the text should not interrupt playback
             if (previewSource() != m_previewSource)
                 updatePreview();
+            updateActions();
         });
     connect(ui->lineTable, &QWidget::customContextMenuRequested, this, &MainWindow::onTableMenu);
     connect(ui->lineTable->selectionModel(), &QItemSelectionModel::selectionChanged, this, [this] {
@@ -354,7 +437,11 @@ void MainWindow::updateActions()
     const int selected = int(selectedRows().size());
     const bool idle = !m_exportWatcher.isRunning();
     ui->actionSetAudio->setEnabled(selected == 1);
+    ui->actionMatch->setEnabled(m_model->rowCount() > 0);
     ui->actionRadio->setEnabled(selected > 0);
+    const QList<int> rows = selectedRows();
+    ui->actionKeepAudio->setEnabled(std::any_of(rows.begin(), rows.end(),
+        [this](int row) { return m_project.lines[size_t(row)].audioOutdated; }));
     ui->actionStandard->setEnabled(selected > 0);
     ui->actionRemove->setEnabled(selected > 0);
     ui->actionExportSelected->setEnabled(selected > 0 && idle);
@@ -483,6 +570,28 @@ void MainWindow::onSetAudio()
     m_model->setAudio(rows.first(), path);
 }
 
+void MainWindow::onImport()
+{
+    QSettings settings;
+    const QString path = QFileDialog::getOpenFileName(this, tr("Import Script"),
+        settings.value("paths/lastScriptDir").toString(), tr("Scripts (*.txt *.csv *.tsv);;All files (*)"));
+    if (path.isEmpty())
+        return;
+    settings.setValue("paths/lastScriptDir", QFileInfo(path).absolutePath());
+    importScript(path);
+}
+
+void MainWindow::onMatch()
+{
+    QSettings settings;
+    const QString folder = QFileDialog::getExistingDirectory(this, tr("Match Recordings"),
+        settings.value("paths/lastAudioDir").toString());
+    if (folder.isEmpty())
+        return;
+    settings.setValue("paths/lastAudioDir", folder);
+    matchRecordings(folder);
+}
+
 void MainWindow::onRemove()
 {
     const QList<int> rows = selectedRows();
@@ -498,6 +607,7 @@ void MainWindow::onTableMenu(const QPoint& position)
 {
     QMenu menu(this);
     menu.addAction(ui->actionSetAudio);
+    menu.addAction(ui->actionKeepAudio);
     menu.addAction(ui->actionRadio);
     menu.addAction(ui->actionStandard);
     menu.addSeparator();
@@ -634,7 +744,7 @@ void MainWindow::updatePreview()
     m_previewTimer->stop();
     if (rows.size() != 1) {
         ui->waveform->setMessage(m_model->rowCount() == 0
-            ? tr("Add audio files, or drop them here") : tr("Select one line to preview it"));
+            ? tr("Import a script or add audio files, or drop them here") : tr("Select one line to preview it"));
     } else if (m_project.lines[size_t(rows.first())].audioPath.isEmpty()) {
         ui->waveform->setMessage(tr("This line has no audio yet"));
     } else {
@@ -655,7 +765,7 @@ void MainWindow::startPreview()
     const Line& line = m_project.lines[size_t(rows.first())];
     const Preset* preset = m_project.presetFor(line);
     if (!preset) {
-        ui->waveform->setMessage(tr("QtVox does not know the species \"%1\".").arg(line.species));
+        ui->waveform->setMessage(tr("QtVox cannot process %1 lines yet.").arg(line.species));
         return;
     }
     m_previewWatcher.setFuture(QtConcurrent::run([request = m_previewRequest, path = line.audioPath, preset = *preset] {

@@ -14,6 +14,8 @@
 #include <algorithm>
 #include <atomic>
 
+#include "Audio/AudioFile.h"
+
 namespace {
 
 constexpr int FormatVersion = 1;
@@ -73,9 +75,11 @@ bool Project::load(const QString& path, QString* error)
         line.id = nextLineId();
         line.fileName = o["file"].toString();
         line.text = o["text"].toString();
+        line.speaker = o["speaker"].toString();
         line.species = o["species"].toString("Terran");
         line.treatment = o["treatment"].toString() == "standard" ? Treatment::Standard : Treatment::Radio;
         line.audioPath = toAbsolute(base, o["audio"].toString());
+        line.audioOutdated = o["audioOutdated"].toBool();
         line.exportKey = o["exportKey"].toString();
         loaded.lines.push_back(line);
     }
@@ -93,9 +97,11 @@ bool Project::save(const QString& path, QString* error) const
         array.append(QJsonObject{
             { "file", line.fileName },
             { "text", line.text },
+            { "speaker", line.speaker },
             { "species", line.species },
             { "treatment", line.treatment == Treatment::Standard ? "standard" : "radio" },
             { "audio", toRelative(base, line.audioPath) },
+            { "audioOutdated", line.audioOutdated },
             { "exportKey", line.exportKey },
         });
     }
@@ -123,6 +129,11 @@ const QList<SpeciesProfile>& Project::profiles()
         { "Terran", Preset::terranRadio(), Preset::terranStandard() },
     };
     return list;
+}
+
+QStringList Project::speciesNames()
+{
+    return { "Terran", "Vasudan" };
 }
 
 quint64 Project::nextLineId()
@@ -169,9 +180,20 @@ LineStatus Project::status(const Line& line) const
         return LineStatus::NeedsAudio;
     if (!QFileInfo(line.audioPath).isFile())
         return LineStatus::AudioMissing;
+    if (line.audioOutdated)
+        return LineStatus::TextChanged;
     if (line.exportKey.isEmpty() || exportSettings.folder.isEmpty() || !QFileInfo::exists(outputPath(line)))
         return LineStatus::Ready;
     return line.exportKey == exportKeyFor(line) ? LineStatus::Exported : LineStatus::Changed;
+}
+
+QString Project::withoutAudioExtension(const QString& name)
+{
+    const QString trimmed = name.trimmed();
+    for (const QString& extension : AudioFile::extensions())
+        if (trimmed.endsWith('.' + extension, Qt::CaseInsensitive))
+            return trimmed.chopped(extension.size() + 1);
+    return trimmed;
 }
 
 QString Project::fileNameProblem(const QString& name)

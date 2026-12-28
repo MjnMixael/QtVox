@@ -32,6 +32,8 @@ public:
     void openProject(const QString& path);
 
     void addAudioFiles(const QStringList& paths);
+    void importScript(const QString& path);
+    void matchRecordings(const QString& folder);
     void exportRows(const QList<int>& rows, LineExport::Existing existing);
 
 signals:
@@ -72,6 +74,8 @@ private:
     void onAddAudio();
     void onAddLine();
     void onSetAudio();
+    void onImport();
+    void onMatch();
     void onRemove();
     void onTableMenu(const QPoint& position);
     QList<int> selectedRows() const;
