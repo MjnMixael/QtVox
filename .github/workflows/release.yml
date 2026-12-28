@@ -90,7 +90,13 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
           QTVOX_TEST_VOICES: ${{ github.workspace }}/test-voices
-        run: ./build/QtVoxTests.exe -o -,txt
+        # Test programs do not print to the log on Windows
+        run: |
+          result=0
+          ./build/QtVoxTests.exe -o results.txt,txt || result=$?
+          cat results.txt
+          grep -q '^Totals:' results.txt
+          exit $result
 
       - name: Package with windeployqt (Windows)
         if: runner.os == 'Windows'
@@ -156,7 +162,12 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
           QTVOX_TEST_VOICES: ${{ github.workspace }}/test-voices
-        run: ./build/QtVoxTests -o -,txt
+        run: |
+          result=0
+          ./build/QtVoxTests -o results.txt,txt || result=$?
+          cat results.txt
+          grep -q '^Totals:' results.txt
+          exit $result
 
       - name: Package AppImage (Linux)
         if: runner.os == 'Linux'

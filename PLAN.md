@@ -257,7 +257,7 @@ Proposed to match QtVP: Qt 6.8.3, CMake, C++17, GPL v3, Windows and Linux, `.ui`
 - A species' snippet choices are saved in the project. `pack.json` in a pack folder is read but never written.
 - A snippet file replaced by one of the same name does not mark lines as changed since export; replaced beeps do.
 - Phase 8 has started. Exports can use 22050, 44100, or 48000 Hz, and can be sorted into the game's voice folders. Each line has a folder, from its script section or the folder its audio came from. Messages go to `special`, because a script does not say which are persona lines.
-- The release workflow ran on December 28, 2026 without publishing, and both systems built and packaged. Since then it also runs the tests with two real voices, and runs `QtVox --check` on the finished packages, which reports missing speech or playback. Those steps have not run on GitHub yet.
+- The release workflow ran on December 28, 2026 without publishing, and both systems built and packaged. Since then it also runs the tests with two real voices, and runs `QtVox --check` on the finished packages, which reports missing speech or playback. All of it passes. Playing sound is not tested there, because the Linux machine has no audio device.
 - The app's version comes from the release tag; other builds show the one in `CMakeLists.txt`.
 
 ## Phases
