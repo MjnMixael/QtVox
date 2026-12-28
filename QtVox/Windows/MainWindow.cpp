@@ -38,6 +38,11 @@
 #include "Windows/ImportDialog.h"
 #include "Windows/OptionsDialog.h"
 #include "Windows/ProjectSettingsDialog.h"
+#include "Windows/SpeechSettingsDialog.h"
+#include "Windows/SpokenTextDialog.h"
+#include "Windows/VoicesDialog.h"
+#include "Speech/SpeechEngine.h"
+#include "Speech/VoiceLibrary.h"
 
 namespace {
 
@@ -130,6 +135,7 @@ MainWindow::MainWindow(QWidget* parent)
     redo->setShortcut(QKeySequence::Redo);
     ui->menuEdit->addActions({ undo, redo });
     ui->snippetEditor->hide();
+    m_speechPool.setMaxThreadCount(1);
     ui->mainSplitter->setSizes({ 400, 280 });
     ui->mainSplitter->setStretchFactor(0, 1);
     ui->mainSplitter->setStretchFactor(1, 0);
@@ -154,6 +160,9 @@ MainWindow::~MainWindow()
         *m_exportCancel = true;
     m_exportWatcher.waitForFinished();
     m_previewWatcher.waitForFinished();
+    if (m_speechCancel)
+        *m_speechCancel = true;
+    m_speechWatcher.waitForFinished();
     delete ui;
 }
 
@@ -245,7 +254,7 @@ void MainWindow::matchRecordings(const QString& folder)
 
 void MainWindow::exportRows(const QList<int>& rows, LineExport::Existing existing)
 {
-    if (rows.isEmpty() || m_exportWatcher.isRunning())
+    if (rows.isEmpty() || !isIdle())
         return;
 
     const LineExport::Plan plan = LineExport::plan(m_project, rows, existing);
@@ -289,9 +298,60 @@ void MainWindow::exportRows(const QList<int>& rows, LineExport::Existing existin
     updateActions();
 }
 
+void MainWindow::generateSpeech(const QList<int>& rows, LineSpeech::Existing existing)
+{
+    if (rows.isEmpty() || !isIdle())
+        return;
+    if (const QString problem = SpeechEngine::current().problem(); !problem.isEmpty()) {
+        QMessageBox::warning(this, tr("Generate Speech"), problem);
+        return;
+    }
+    // The files go beside the project, so it needs a place first
+    if (m_projectPath.isEmpty()) {
+        const auto answer = QMessageBox::information(this, tr("Generate Speech"),
+            tr("Save the project first. The speech is kept in a folder beside it."), QMessageBox::Save | QMessageBox::Cancel);
+        if (answer != QMessageBox::Save || !saveAs())
+            return;
+    }
+    const QString folder = QFileInfo(m_projectPath).absoluteDir().filePath("speech");
+    const LineSpeech::Plan plan = LineSpeech::plan(m_project, rows, folder, existing);
+    m_speechErrors.clear();
+    m_spoken = 0;
+    for (const SpeechResult& failure : plan.failures) {
+        m_speechErrors.append(tr("%1: %2").arg(m_project.lines[size_t(m_model->rowOf(failure.lineId))].fileName, failure.error));
+        m_model->applySpeech(failure);
+    }
+    if (!plan.jobs.isEmpty() && !QDir().mkpath(folder)) {
+        QMessageBox::warning(this, tr("Generate Speech"),
+            tr("Cannot create the folder %1.").arg(QDir::toNativeSeparators(folder)));
+        emit speechFinished();
+        return;
+    }
+
+    stopPlayback();
+    m_speechProgress = new QProgressDialog(tr("Generating speech..."), tr("Cancel"), 0, int(plan.jobs.size()), this);
+    m_speechProgress->setWindowTitle(tr("Generate Speech"));
+    m_speechProgress->setWindowModality(Qt::WindowModal);
+    m_speechProgress->setMinimumDuration(300);
+    m_speechProgress->setAutoClose(false);
+    m_speechProgress->setAutoReset(false);
+    m_speechCancel = std::make_shared<std::atomic_bool>(false);
+    connect(m_speechProgress, &QProgressDialog::canceled, this, [this] { *m_speechCancel = true; });
+    m_speechWatcher.setFuture(QtConcurrent::mapped(&m_speechPool, plan.jobs,
+        [cancel = m_speechCancel](const SpeechJob& job) {
+            if (*cancel) {
+                SpeechResult result;
+                result.lineId = job.lineId;
+                return result;
+            }
+            return LineSpeech::run(job);
+        }));
+    updateActions();
+}
+
 void MainWindow::closeEvent(QCloseEvent* event)
 {
-    if (m_exportWatcher.isRunning() || !maybeSave()) {
+    if (!isIdle() || !maybeSave()) {
         event->ignore();
         return;
     }
@@ -381,6 +441,10 @@ void MainWindow::setupConnections()
     connect(ui->actionAddLine, &QAction::triggered, this, &MainWindow::onAddLine);
     connect(ui->actionSetAudio, &QAction::triggered, this, &MainWindow::onSetAudio);
     connect(ui->actionKeepAudio, &QAction::triggered, this, [this] { m_model->acceptAudio(selectedRows()); });
+    connect(ui->actionGenerate, &QAction::triggered, this, &MainWindow::onGenerate);
+    connect(ui->actionSpokenText, &QAction::triggered, this, &MainWindow::onSpokenText);
+    connect(ui->actionSpeechSettings, &QAction::triggered, this, &MainWindow::onSpeechSettings);
+    connect(ui->actionVoices, &QAction::triggered, this, [this] { VoicesDialog(this).exec(); });
     connect(ui->actionImport, &QAction::triggered, this, &MainWindow::onImport);
     connect(ui->actionMatch, &QAction::triggered, this, &MainWindow::onMatch);
     connect(ui->actionRadio, &QAction::triggered, this,
@@ -445,6 +509,21 @@ void MainWindow::setupConnections()
     });
     connect(&m_exportWatcher, &QFutureWatcherBase::finished, this, &MainWindow::onExportDone);
 
+    connect(&m_speechWatcher, &QFutureWatcherBase::resultReadyAt, this, [this](int index) {
+        const SpeechResult result = m_speechWatcher.resultAt(index);
+        const int row = m_model->rowOf(result.lineId);
+        if (result.outcome == SpeechResult::Outcome::Done)
+            ++m_spoken;
+        else if (result.outcome == SpeechResult::Outcome::Failed && row >= 0)
+            m_speechErrors.append(tr("%1: %2").arg(m_project.lines[size_t(row)].fileName, result.error));
+        m_model->applySpeech(result);
+    });
+    connect(&m_speechWatcher, &QFutureWatcherBase::progressValueChanged, this, [this](int value) {
+        if (m_speechProgress)
+            m_speechProgress->setValue(value);
+    });
+    connect(&m_speechWatcher, &QFutureWatcherBase::finished, this, &MainWindow::onSpeechDone);
+
     connect(m_previewTimer, &QTimer::timeout, this, &MainWindow::startPreview);
     connect(&m_previewWatcher, &QFutureWatcherBase::finished, this, &MainWindow::onPreviewLoaded);
     connect(ui->playButton, &QToolButton::clicked, this, &MainWindow::togglePlay);
@@ -475,13 +554,18 @@ void MainWindow::saveLayout()
 void MainWindow::updateActions()
 {
     const int selected = int(selectedRows().size());
-    const bool idle = !m_exportWatcher.isRunning();
+    const bool idle = isIdle();
+    ui->actionGenerate->setEnabled(selected > 0 && idle);
+    ui->actionSpokenText->setEnabled(selected == 1);
     ui->actionSetAudio->setEnabled(selected == 1);
     ui->actionMatch->setEnabled(m_model->rowCount() > 0);
     ui->actionRadio->setEnabled(selected > 0);
     const QList<int> rows = selectedRows();
     ui->actionKeepAudio->setEnabled(std::any_of(rows.begin(), rows.end(),
-        [this](int row) { return m_project.lines[size_t(row)].audioOutdated; }));
+        [this](int row) {
+            const LineStatus status = m_project.status(m_project.lines[size_t(row)]);
+            return status == LineStatus::TextChanged || status == LineStatus::SpeechChanged;
+        }));
     ui->actionStandard->setEnabled(selected > 0);
     ui->actionRemove->setEnabled(selected > 0);
     ui->actionReroll->setEnabled(std::any_of(rows.begin(), rows.end(), [this](int row) {
@@ -705,6 +789,9 @@ void MainWindow::onLineEdited(const Line& line, const QString& description)
 void MainWindow::onTableMenu(const QPoint& position)
 {
     QMenu menu(this);
+    menu.addAction(ui->actionGenerate);
+    menu.addAction(ui->actionSpokenText);
+    menu.addSeparator();
     menu.addAction(ui->actionSetAudio);
     menu.addAction(ui->actionKeepAudio);
     menu.addAction(ui->actionRadio);
@@ -732,6 +819,96 @@ QList<int> MainWindow::allRows() const
     QList<int> rows(m_model->rowCount());
     std::iota(rows.begin(), rows.end(), 0);
     return rows;
+}
+
+bool MainWindow::isIdle() const
+{
+    return !m_exportWatcher.isRunning() && !m_speechWatcher.isRunning();
+}
+
+void MainWindow::onGenerate()
+{
+    const QList<int> rows = selectedRows();
+    int recordings = 0, current = 0;
+    for (const int row : rows) {
+        const Line& line = m_project.lines[size_t(row)];
+        if (LineSpeech::isNeeded(m_project, line))
+            continue;
+        ++(line.speechKey.isEmpty() ? recordings : current);
+    }
+    auto existing = LineSpeech::Existing::Needed;
+    if (rows.size() == 1 && current == 1) {
+        existing = LineSpeech::Existing::Replace;   // Another take
+    } else if (recordings + current > 0) {
+        QStringList details;
+        if (recordings > 0)
+            details.append(tr("%n of these lines use a recording. The file stays on disk, but the line will use the speech instead.",
+                nullptr, recordings));
+        if (current > 0)
+            details.append(tr("%n of these lines already have speech that is up to date.", nullptr, current));
+        QMessageBox box(QMessageBox::Question, tr("Generate Speech"), tr("Replace the audio these lines already have?"),
+            QMessageBox::Cancel, this);
+        const auto* replace = box.addButton(tr("&Replace All"), QMessageBox::AcceptRole);
+        auto* needed = box.addButton(tr("&Only What Is Needed"), QMessageBox::AcceptRole);
+        needed->setEnabled(recordings + current < rows.size());
+        box.setInformativeText(details.join('\n'));
+        box.exec();
+        if (box.clickedButton() == replace)
+            existing = LineSpeech::Existing::Replace;
+        else if (box.clickedButton() != needed)
+            return;
+    }
+    generateSpeech(rows, existing);
+}
+
+void MainWindow::onSpeechDone()
+{
+    m_speechProgress->deleteLater();
+    m_speechProgress = nullptr;
+    updateActions();
+    const auto check = std::count_if(m_project.lines.begin(), m_project.lines.end(), [this](const Line& line) {
+        return !line.speechKey.isEmpty() && !m_project.spokenTextFor(line).notes.isEmpty();
+    });
+    QString summary = tr("Generated %n line(s).", nullptr, m_spoken);
+    if (check > 0)
+        summary += ' ' + tr("%n line(s) had something left out or guessed; point at the text to see it.", nullptr, int(check));
+    statusBar()->showMessage(summary);
+    if (!m_speechErrors.isEmpty()) {
+        QStringList shown = m_speechErrors.mid(0, MaxErrorsShown);
+        if (m_speechErrors.size() > MaxErrorsShown)
+            shown.append(tr("...and %n more", nullptr, int(m_speechErrors.size()) - MaxErrorsShown));
+        auto* box = new QMessageBox(QMessageBox::Warning, tr("Generate Speech"),
+            tr("%n line(s) could not be generated.", nullptr, int(m_speechErrors.size())), QMessageBox::Ok, this);
+        box->setInformativeText(shown.join('\n'));
+        box->setAttribute(Qt::WA_DeleteOnClose);
+        box->open();
+    }
+    emit speechFinished();
+}
+
+void MainWindow::onSpokenText()
+{
+    const QList<int> rows = selectedRows();
+    if (rows.size() != 1)
+        return;
+    SpokenTextDialog dialog(m_project, m_project.lines[size_t(rows.first())], this);
+    connect(&dialog, &SpokenTextDialog::auditionRequested, this, &MainWindow::audition);
+    if (dialog.exec() == QDialog::Accepted)
+        m_model->setSpeech(rows.first(), dialog.spokenText(), dialog.voice());
+    unloadPlayer();
+}
+
+void MainWindow::onSpeechSettings()
+{
+    SpeechSettingsDialog dialog(m_project.speech, this);
+    connect(&dialog, &SpeechSettingsDialog::auditionRequested, this, &MainWindow::audition);
+    if (dialog.exec() == QDialog::Accepted) {
+        m_project.speech = dialog.settings();
+        setModified(true);
+        m_model->refreshStatus();
+        updateActions();
+    }
+    unloadPlayer();
 }
 
 void MainWindow::onExport(const QList<int>& rows)
@@ -831,6 +1008,8 @@ QString MainWindow::previewSource(bool withTrack) const
         return QString();
     const Line& line = m_project.lines[size_t(rows.first())];
     QString source = QString("%1|%2|%3|%4").arg(line.id).arg(int(line.treatment)).arg(line.species, line.audioPath);
+    // Generating again writes the same file
+    source += '|' + Project::audioStamp(line.audioPath);
     const SpeciesProfile* profile = Project::profileFor(line);
     if (withTrack && profile && profile->hasAlienTrack()) {
         source += QString("|%1|%2").arg(line.voiceStart).arg(m_project.placement.alienGainDb);

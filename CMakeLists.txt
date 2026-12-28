@@ -7,7 +7,7 @@ project(QtVox
     DESCRIPTION "Voice line processor and generator for FreeSpace Open"
     LANGUAGES C CXX)
 
-find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Widgets Multimedia Concurrent)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Widgets Multimedia Concurrent Network)
 
 qt_standard_project_setup()
 
@@ -88,6 +88,18 @@ qt_add_library(QtVoxCore STATIC
     QtVox/Project/LineRender.h
     QtVox/Project/Project.cpp
     QtVox/Project/Project.h
+    QtVox/Speech/LineSpeech.cpp
+    QtVox/Speech/LineSpeech.h
+    QtVox/Speech/PiperEngine.cpp
+    QtVox/Speech/PiperEngine.h
+    QtVox/Speech/SpeechEngine.h
+    QtVox/Speech/SpeechSettings.cpp
+    QtVox/Speech/SpeechSettings.h
+    QtVox/Speech/SpokenText.cpp
+    QtVox/Speech/SpokenText.h
+    QtVox/Speech/VoiceLibrary.cpp
+    QtVox/Speech/VoiceLibrary.h
+    QtVox/Dependencies/piper/piper.h
     QtVox/Script/ScriptFile.cpp
     QtVox/Script/ScriptFile.h
     QtVox/Script/ScriptImport.cpp
@@ -117,7 +129,7 @@ target_link_libraries(QtVoxCore PUBLIC Qt6::Core PRIVATE QtVoxVorbis)
 # covers projects, export, and the window.
 option(QTVOX_BUILD_TOOLS "Build the developer tools" ON)
 if(QTVOX_BUILD_TOOLS)
-    qt_add_executable(QtVoxCheck QtVoxCheck/main.cpp)
+    qt_add_executable(QtVoxCheck QtVoxCheck/main.cpp $<$<BOOL:${WIN32}>:QtVox/QtVox.manifest>)
     set_target_properties(QtVoxCheck PROPERTIES WIN32_EXECUTABLE OFF)
     target_link_libraries(QtVoxCheck PRIVATE QtVoxCore)
 endif()
@@ -131,28 +143,40 @@ qt_add_library(QtVoxGui STATIC
     QtVox/Widgets/ChoiceDelegate.cpp
     QtVox/Widgets/SnippetEditor.cpp
     QtVox/Widgets/TimelineView.cpp
+    QtVox/Widgets/VoiceSettingsWidget.cpp
     QtVox/Widgets/WaveformView.cpp
     QtVox/Windows/ImportDialog.cpp
     QtVox/Windows/MainWindow.cpp
     QtVox/Windows/OptionsDialog.cpp
     QtVox/Windows/ProjectSettingsDialog.cpp
+    QtVox/Windows/SpeechSettingsDialog.cpp
+    QtVox/Windows/SpokenTextDialog.cpp
+    QtVox/Windows/VoicesDialog.cpp
     # Q_OBJECT headers (AUTOMOC)
     QtVox/Models/ImportModel.h
     QtVox/Models/LineListModel.h
     QtVox/Widgets/ChoiceDelegate.h
     QtVox/Widgets/SnippetEditor.h
     QtVox/Widgets/TimelineView.h
+    QtVox/Widgets/VoiceSettingsWidget.h
     QtVox/Widgets/WaveformView.h
     QtVox/Windows/ImportDialog.h
     QtVox/Windows/MainWindow.h
     QtVox/Windows/OptionsDialog.h
     QtVox/Windows/ProjectSettingsDialog.h
+    QtVox/Windows/SpeechSettingsDialog.h
+    QtVox/Windows/SpokenTextDialog.h
+    QtVox/Windows/VoicesDialog.h
     # Designer forms (AUTOUIC)
     QtVox/Forms/ImportDialog.ui
     QtVox/Forms/MainWindow.ui
     QtVox/Forms/OptionsDialog.ui
     QtVox/Forms/ProjectSettingsDialog.ui
     QtVox/Forms/SnippetEditor.ui
+    QtVox/Forms/SpeechSettingsDialog.ui
+    QtVox/Forms/SpokenTextDialog.ui
+    QtVox/Forms/VoiceSettingsWidget.ui
+    QtVox/Forms/VoicesDialog.ui
 )
 # The .ui files live in Forms/, but the headers that include ui_*.h are in Windows/.
 set_target_properties(QtVoxGui PROPERTIES
@@ -163,12 +187,13 @@ target_link_libraries(QtVoxGui PUBLIC
     Qt6::Widgets
     Qt6::Multimedia
     Qt6::Concurrent
+    Qt6::Network
 )
 
 if(QTVOX_BUILD_TOOLS)
     find_package(Qt6 6.8 REQUIRED COMPONENTS Test)
     enable_testing()
-    qt_add_executable(QtVoxTests QtVoxTests/main.cpp)
+    qt_add_executable(QtVoxTests QtVoxTests/main.cpp $<$<BOOL:${WIN32}>:QtVox/QtVox.manifest>)
     set_target_properties(QtVoxTests PROPERTIES WIN32_EXECUTABLE OFF)
     target_link_libraries(QtVoxTests PRIVATE QtVoxGui Qt6::Test)
     add_test(NAME QtVoxTests COMMAND QtVoxTests)
@@ -190,11 +215,43 @@ endif()
 
 # Windows application icon (embedded in the .exe via the resource compiler).
 if(WIN32)
-    target_sources(QtVox PRIVATE QtVox/app_icon.rc)
+    target_sources(QtVox PRIVATE QtVox/app_icon.rc QtVox/QtVox.manifest)
 endif()
 
 # F5 in the generated VS solution launches the app, not the ALL_BUILD target.
 set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT QtVox)
+
+# Piper, which reads text aloud. QtVox loads it from a "piper" folder next to the program
+# when it is first needed, so this can be turned off. Its own script expects to be the top
+# level project, and it also downloads eSpeak NG, Open JTalk, and ONNX Runtime.
+option(QTVOX_PIPER "Build Piper for text-to-speech (large download)" ON)
+if(QTVOX_PIPER)
+    include(ExternalProject)
+    set(_piper_install "${CMAKE_BINARY_DIR}/piper-build/install")
+    ExternalProject_Add(QtVoxPiper
+        GIT_REPOSITORY https://github.com/OHF-Voice/piper1-gpl.git
+        GIT_TAG v1.9.2
+        GIT_SHALLOW TRUE
+        PREFIX "${CMAKE_BINARY_DIR}/piper-build"
+        SOURCE_SUBDIR libpiper
+        # Release always: a debug build is slow, and needs nothing from QtVox
+        CMAKE_ARGS -DCMAKE_BUILD_TYPE=Release "-DCMAKE_INSTALL_PREFIX=${_piper_install}" "-DCMAKE_INSTALL_RPATH=$ORIGIN"
+        BUILD_COMMAND ${CMAKE_COMMAND} --build <BINARY_DIR> --config Release
+        INSTALL_COMMAND ${CMAKE_COMMAND} --install <BINARY_DIR> --config Release
+        UPDATE_DISCONNECTED TRUE)
+    add_dependencies(QtVox QtVoxPiper)
+    if(WIN32)
+        set(_piper_files "${_piper_install}/bin/piper.dll" "${_piper_install}/bin/onnxruntime.dll")
+    else()
+        set(_piper_files "${_piper_install}/lib/libpiper.so" "${_piper_install}/lib/libonnxruntime.so.1")
+    endif()
+    add_custom_command(TARGET QtVox POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:QtVox>/piper"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${_piper_files} "$<TARGET_FILE_DIR:QtVox>/piper"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory "${_piper_install}/share/espeak-ng-data" "$<TARGET_FILE_DIR:QtVox>/piper/espeak-ng-data"
+        COMMENT "Copying Piper"
+        VERBATIM)
+endif()
 
 # Developer convenience: deploy the Qt runtime next to the exe (F5 in VS).
 if(WIN32)

@@ -3,9 +3,12 @@
 //   QtVoxCheck <raw folder> <finished folder> [output folder]
 // or exports every line of a project, without saving it:
 //   QtVoxCheck --export <project>
+// or speaks every line that has no audio first, into a "speech" folder beside the project:
+//   QtVoxCheck --speak <project> <voices folder>
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -17,6 +20,8 @@
 #include "Audio/AudioFile.h"
 #include "Audio/Preset.h"
 #include "Project/LineExport.h"
+#include "Speech/LineSpeech.h"
+#include "Speech/VoiceLibrary.h"
 
 namespace {
 
@@ -83,7 +88,7 @@ double bestCorrelation(const AudioBuffer& a, const AudioBuffer& b)
 
 } // namespace
 
-static int exportProject(const QString& path, QTextStream& out)
+static int exportProject(const QString& path, QTextStream& out, bool speak = false)
 {
     Project project;
     QString error;
@@ -99,6 +104,25 @@ static int exportProject(const QString& path, QTextStream& out)
     QList<int> rows;
     for (int i = 0; i < int(project.lines.size()); ++i)
         rows.append(i);
+    if (speak) {
+        const QString folder = QFileInfo(path).absoluteDir().filePath("speech");
+        const LineSpeech::Plan speech = LineSpeech::plan(project, rows, folder, LineSpeech::Existing::Needed);
+        QDir().mkpath(folder);
+        for (const SpeechResult& failure : speech.failures)
+            out << failure.error << "\n";
+        for (const SpeechJob& job : speech.jobs) {
+            QElapsedTimer timer;
+            timer.start();
+            const SpeechResult result = LineSpeech::run(job);
+            out << job.path << ": " << (result.error.isEmpty() ? QString("%1 ms").arg(timer.elapsed()) : result.error) << "\n";
+            for (Line& line : project.lines) {
+                if (line.id == job.lineId && result.error.isEmpty()) {
+                    line.audioPath = result.path;
+                    line.speechKey = result.key;
+                }
+            }
+        }
+    }
     const LineExport::Plan plan = LineExport::plan(project, rows, LineExport::Existing::Replace);
     for (const ExportResult& failure : plan.failures) {
         out << failure.error << "\n";
@@ -122,6 +146,10 @@ int main(int argc, char* argv[])
     const QStringList args = app.arguments();
     if (args.size() == 3 && args.at(1) == "--export")
         return exportProject(args.at(2), out);
+    if (args.size() == 4 && args.at(1) == "--speak") {
+        VoiceLibrary::setFolder(args.at(3));
+        return exportProject(args.at(2), out, true);
+    }
     if (args.size() < 3) {
         out << "Usage: QtVoxCheck <raw folder> <finished folder> [output folder]\n";
         return 2;

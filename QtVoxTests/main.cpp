@@ -14,6 +14,7 @@
 #include <QDir>
 #include <QDoubleSpinBox>
 #include <QFile>
+#include <QGroupBox>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -26,8 +27,12 @@
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QRegularExpression>
+#include <QScopeGuard>
 #include <QSettings>
+#include <QStandardPaths>
 #include <QTableView>
+#include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QToolButton>
@@ -35,6 +40,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <memory>
 
 #include "Alien/AutoPlace.h"
 #include "Audio/AudioFile.h"
@@ -46,10 +52,16 @@
 #include "Project/Project.h"
 #include "Script/ScriptFile.h"
 #include "Script/ScriptImport.h"
+#include "Speech/LineSpeech.h"
+#include "Speech/SpeechEngine.h"
+#include "Speech/VoiceLibrary.h"
 #include "Theme.h"
 #include "Windows/ImportDialog.h"
 #include "Windows/MainWindow.h"
 #include "Windows/ProjectSettingsDialog.h"
+#include "Windows/SpeechSettingsDialog.h"
+#include "Windows/SpokenTextDialog.h"
+#include "Windows/VoicesDialog.h"
 #include "Widgets/TimelineView.h"
 
 namespace {
@@ -80,6 +92,24 @@ void screenshot(QWidget& widget, const QString& name)
     QTest::qWait(50);   // Let the layout settle
     widget.grab().save(QDir(folder).filePath(name + ".png"));
 }
+
+// Stands in for Piper: half a second for every word, at a pitch set by the voice's name
+class FakeEngine : public SpeechEngine
+{
+public:
+    QString problem() override { return QString(); }
+    bool speak(const QString& text, const VoiceSettings& settings, AudioBuffer& audio, QString* error) override
+    {
+        spoken.append(text);
+        if (text.contains("unspeakable")) {
+            *error = "Cannot say that.";
+            return false;
+        }
+        audio = speechLike(0.5 * double(text.split(' ').size()), 400 + 50 * double(settings.voice.size()));
+        return true;
+    }
+    static inline QStringList spoken;
+};
 
 // Answers the next message box, which would otherwise block the test
 void closeNextMessageBox(QString* text = nullptr)
@@ -113,10 +143,16 @@ private slots:
     void matchesRecordings();
     void placesSnippets();
     void rendersAlienLines();
+    void preparesSpokenText();
+    void preparesRealText();
+    void readsVoiceCatalog();
+    void plansSpeech();
     void windowImports();
     void windowExports();
     void windowPreviews();
     void windowEditsSnippets();
+    void speaksWithPiper();
+    void windowGeneratesSpeech();
     void windowPlays();
     void windowHandlesRecordings();
     void windowSavesAndOpens();
@@ -136,6 +172,7 @@ void QtVoxTests::initTestCase()
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, path("settings"));
     Theme::apply(Theme::Mode::Dark);
     QVERIFY(QDir(m_dir.path()).mkpath("audio/briefing"));
+    QStandardPaths::setTestModeEnabled(true);
 }
 
 void QtVoxTests::writeAudio(const QString& name, double seconds, double frequency)
@@ -157,6 +194,12 @@ void QtVoxTests::projectRoundTrip()
     line.exportKey = "abc";
     line.snippets = { { "krax-nif", 0.125, -2.5, true }, { "arr!", 1.5, 0.0, false } };
     line.voiceStart = 0.15;
+    line.spokenText = "Alpha One, form up";
+    line.speechKey = "def";
+    line.voice = VoiceSettings{ "own", 3, 1.25, 0.5, 0.75 };
+    project.speech.voices["Vasudan"] = { "shared", 0, 0.9, 1.0, 0.2 };
+    project.speech.pronunciations = { { "GTD", "G T D" } };
+    project.speech.skipHeadings = false;
     line.snippetsEdited = true;
     project.placement.lead = 0.3;
     project.placement.alienGainDb = -4.5;
@@ -183,6 +226,10 @@ void QtVoxTests::projectRoundTrip()
     QVERIFY(loaded.lines[1].audioPath.isEmpty());
     QVERIFY(loaded.lines[0].snippets == line.snippets);
     QCOMPARE(loaded.lines[0].voiceStart, 0.15);
+    QCOMPARE(loaded.lines[0].spokenText, line.spokenText);
+    QCOMPARE(loaded.lines[0].speechKey, line.speechKey);
+    QVERIFY(loaded.lines[0].voice == line.voice && !loaded.lines[1].voice);
+    QVERIFY(loaded.speech.toJson() == project.speech.toJson());
     QVERIFY(loaded.lines[0].snippetsEdited && !loaded.lines[1].snippetsEdited);
     QVERIFY(loaded.placement == project.placement);
     QCOMPARE(loaded.exportSettings.folder, QDir::cleanPath(path("out dir")));
@@ -545,6 +592,133 @@ void QtVoxTests::rendersAlienLines()
     QVERIFY(error.contains("not in the pack"));
 }
 
+void QtVoxTests::preparesSpokenText()
+{
+    const struct { const char* display; const char* spoken; int notes; } cases[] = {
+        { "Alpha 1, form up.", "Alpha 1, form up.", 0 },
+        { "Two\nparagraphs", "Two. paragraphs.", 0 },
+        { "!html <div class='blue'>GTD Nereid<br/>Vasuda<br/>2359/03/17</div>\n\n<span class='blue'>Operation Templar</span>\n\n"
+          "Welcome to the <span class='red'>Hammer</span> of Light.", "Welcome to the Hammer of Light.", 1 },
+        { "!html <span class='blue'>Only a title</span>", "Only a title.", 0 },
+        { "Get <span class='blue'>two</span> of them.", "Get two of them.", 0 },
+        { "Hold on. <static> We are hit!", "Hold on. We are hit!", 1 },
+        { "Press [$Tab$] or $Alt-H$ now.", "Press Tab or Alt-H now.", 2 },
+        { "Keep $$ away", "Keep $$ away.", 0 },
+        { "The $r Lucifer and $b{ two ships $} left.", "The Lucifer and two ships left.", 0 },
+        { "You have $shotCounter shots, #callsign#.", "You have shots,.", 2 },
+        { "He said $quotehello$quote$semicolon go", "He said \"hello\"; go.", 0 },
+        { "It cost $5 million & more.", "It cost $5 million and more.", 0 },
+        { "From zod@gta to you.", "From zod at gta to you.", 0 },
+        { "*** <static> ***", "", 1 },
+        { "", "", 0 },
+    };
+    for (const auto& c : cases) {
+        const SpokenText result = SpokenText::prepare(QString::fromUtf8(c.display), true, {});
+        QCOMPARE(result.text, QString::fromUtf8(c.spoken));
+        QCOMPARE(result.notes.size(), c.notes);
+    }
+    QCOMPARE(SpokenText::prepare("!html <div>The Place<br/>Today</div>Hello.", false, {}).text, "The Place. Today. Hello.");
+    QCOMPARE(SpokenText::prepare(QString::fromUtf8("Don\xe2\x80\x99t \xe2\x80\x9cwait\xe2\x80\x9d"), true, {}).text, "Don't \"wait\"");
+
+    const QList<Pronunciation> words{ { "GTD", "G T D" }, { "IN", "eye en" }, { "GTD Orion", "the Orion" }, { "zod", "zahd" },
+        { "Orion", "GTD" }, { "a.b", "dot" }, { "", "nothing" } };
+    QCOMPARE(SpokenText::pronounce("GTD Orion, GTD Zod in IN. gtd zods axb a.b Orion", words),
+        "the Orion, G T D zahd in eye en. gtd zods axb dot GTD");
+}
+
+void QtVoxTests::preparesRealText()
+{
+    const QString folder = qEnvironmentVariable("QTVOX_TEST_SCRIPTS");
+    if (folder.isEmpty())
+        QSKIP("QTVOX_TEST_SCRIPTS is not set");
+    QFile report(QDir(folder).filePath("../spoken.txt"));
+    QVERIFY(report.open(QIODevice::WriteOnly));
+    int count = 0, noted = 0;
+    for (const QFileInfo& info : QDir(folder).entryInfoList({ "*_0.json" }, QDir::Files)) {
+        QFile file(info.filePath());
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QJsonArray lines = QJsonDocument::fromJson(file.readAll()).object()["lines"].toArray();
+        for (const QJsonValue& line : lines) {
+            const SpokenText spoken = SpokenText::prepare(line["text"].toString(), true, {});
+            ++count;
+            noted += !spoken.notes.isEmpty();
+            QVERIFY2(!spoken.text.contains(QRegularExpression("[<>\\[\\]{}|]|class=|html")), qPrintable(spoken.text));
+            report.write((spoken.text + "\n    " + spoken.notes.join(" / ") + "\n").toUtf8());
+        }
+    }
+    QVERIFY(count > 0);
+    qInfo("%d texts, %d with notes", count, noted);
+}
+
+void QtVoxTests::readsVoiceCatalog()
+{
+    const QByteArray json = R"({
+        "en_GB-test-medium": { "language": { "code": "en_GB", "name_english": "English", "country_english": "Great Britain" },
+            "quality": "medium", "num_speakers": 3, "files": {
+                "en/x/en_GB-test-medium.onnx": { "size_bytes": 3000000000, "md5_digest": "AB" },
+                "en/x/en_GB-test-medium.onnx.json": { "size_bytes": 5, "md5_digest": "cd" },
+                "en/x/MODEL_CARD": { "size_bytes": 1 } } },
+        "../escape": { "files": { "a.onnx": {}, "a.onnx.json": {} } },
+        "no-model": { "files": { "a.onnx.json": {} } } })";
+    const QList<VoiceOffer> offers = VoiceLibrary::readCatalog(json);
+    QCOMPARE(offers.size(), 1);
+    QCOMPARE(offers[0].size(), 3000000005LL);
+    QCOMPARE(offers[0].files.last().name, "en_GB-test-medium.onnx");
+    QVERIFY(offers[0].files.last().url.endsWith("/en/x/en_GB-test-medium.onnx"));
+    QVERIFY(offers[0].cardUrl.endsWith("/en/x/MODEL_CARD"));
+    QVERIFY(VoiceLibrary::readCatalog("not json").isEmpty());
+
+    VoicesDialog dialog;
+    dialog.show();
+    dialog.setOffers(offers);
+    QCOMPARE(dialog.findChild<QListWidget*>("voiceList")->count(), 1);
+    // Not before the license has been shown
+    QVERIFY(!dialog.findChild<QPushButton*>("downloadButton")->isEnabled());
+    screenshot(dialog, "voices");
+}
+
+void QtVoxTests::plansSpeech()
+{
+    writeAudio("audio/recorded.wav");
+    QVERIFY(QDir(m_dir.path()).mkpath("speech1"));
+    writeAudio("speech1/taken.wav");
+    writeAudio("speech1/mine.wav");
+    Project project;
+    project.speech.voices["Vasudan"].voice = "v";
+    const auto add = [&project](const QString& name, const QString& text, const QString& species = "Vasudan") -> Line& {
+        Line line;
+        line.id = Project::nextLineId();
+        line.fileName = name;
+        line.text = text;
+        line.species = species;
+        project.lines.push_back(line);
+        return project.lines.back();
+    };
+    add("new", "Hello.");
+    add("taken", "Someone else's file is in the way.");
+    add("mine", "My own speech.").audioPath = path("speech1/mine.wav");
+    project.lines.back().speechKey = "old";
+    add("recorded", "A recording.").audioPath = path("audio/recorded.wav");
+    add("novoice", "Terran has no voice.", "Terran");
+    add("empty", "<static>");
+    add("NEW", "The same name.");
+    const QList<int> all{ 0, 1, 2, 3, 4, 5, 6 };
+    const LineSpeech::Plan plan = LineSpeech::plan(project, all, path("speech1"), LineSpeech::Existing::Needed);
+    QCOMPARE(plan.skipped, 1);
+    QCOMPARE(plan.failures.size(), 2);
+    QCOMPARE(plan.jobs.size(), 4);
+    QVERIFY(plan.jobs[0].path.endsWith("/new.wav"));
+    QVERIFY(plan.jobs[1].path.endsWith("/taken_2.wav"));
+    QVERIFY(plan.jobs[2].path.endsWith("/mine.wav"));
+    QVERIFY(plan.jobs[3].path.endsWith("/NEW_2.wav"));
+    // A recording that already sits in the speech folder is not written over either
+    project.lines[3].audioPath = path("speech1/taken.wav");
+    project.lines[3].fileName = "taken";
+    const LineSpeech::Plan replace = LineSpeech::plan(project, { 3 }, path("speech1"), LineSpeech::Existing::Replace);
+    QCOMPARE(replace.jobs.size(), 1);
+    QVERIFY(replace.jobs[0].path.endsWith("/taken_2.wav"));
+}
+
 void QtVoxTests::windowImports()
 {
     QFile file(path("script.txt"));
@@ -890,6 +1064,223 @@ void QtVoxTests::windowEditsSnippets()
     QVERIFY(saved(1).snippets == batch.snippets);
     QVERIFY(saved().snippets == edited.snippets);
     QCOMPARE(cell(window, 1, LineListModel::Status), "Exported");
+}
+
+void QtVoxTests::speaksWithPiper()
+{
+    const QString source = qEnvironmentVariable("QTVOX_TEST_VOICES");
+    if (source.isEmpty())
+        QSKIP("QTVOX_TEST_VOICES is not set");
+    const QString folder = path(QString::fromUtf8("voix \xc3\xa9t\xc3\xa9"));
+    QVERIFY(QDir().mkpath(folder));
+    const QStringList models = QDir(source).entryList({ "*.onnx" });
+    QVERIFY(models.size() >= 2);
+    for (const QString& model : models.mid(0, 2)) {
+        QVERIFY(QFile::copy(QDir(source).filePath(model), QDir(folder).filePath(model)));
+        QVERIFY(QFile::copy(QDir(source).filePath(model + ".json"), QDir(folder).filePath(model + ".json")));
+    }
+    VoiceLibrary::setFolder(folder);
+    const auto restore = qScopeGuard([] { VoiceLibrary::setFolder(QString()); SpeechEngine::replace(nullptr); });
+
+    QCOMPARE(SpeechEngine::current().problem(), QString());
+    const QString text = "Alpha 1, this is Command. Return to base.";
+    const auto seconds = [&](const VoiceSettings& voice) {
+        AudioBuffer audio;
+        QString error;
+        if (!LineSpeech::speak(text, voice, audio, &error))
+            qWarning("%s", qPrintable(error));
+        return double(audio.size()) / SampleRate;
+    };
+    VoiceSettings voice;
+    voice.voice = QFileInfo(models[0]).completeBaseName();
+    voice.variation = 0;
+    const double normal = seconds(voice);
+    QVERIFY2(normal > 1.5 && normal < 6.0, qPrintable(QString::number(normal)));
+    voice.speed = 0.5;
+    QVERIFY(seconds(voice) > normal * 1.5);
+    voice.speed = 1.0;
+    voice.pause += 1.0;
+    QVERIFY(std::abs(seconds(voice) - normal - 1.0) < 0.1);
+    voice.voice = QFileInfo(models[1]).completeBaseName();
+    QVERIFY(seconds(voice) > 1.5);
+    AudioBuffer audio;
+    QString error;
+    // A damaged voice is an error, not a crash
+    for (const char* suffix : { ".onnx", ".onnx.json" }) {
+        QFile damaged(QDir(folder).filePath(QString("damaged") + suffix));
+        QVERIFY(damaged.open(QIODevice::WriteOnly) && damaged.write("{\"nothing\":1}") > 0);
+    }
+    voice.voice = "damaged";
+    QVERIFY(!LineSpeech::speak(text, voice, audio, &error));
+    QVERIFY(error.contains("damaged"));
+    // No Western code page can hold this name
+    const QString other = path(QString::fromUtf8("\xe6\x97\xa5\xe6\x9c\xac"));
+    QVERIFY(QDir().rename(folder, other) || QDir().mkpath(other));
+    VoiceLibrary::setFolder(other);
+    voice.voice = QFileInfo(models[0]).completeBaseName();
+    error.clear();
+    QVERIFY2(LineSpeech::speak(text, voice, audio, &error), qPrintable(error));
+    voice.voice = "missing";
+    QVERIFY(!LineSpeech::speak(text, voice, audio, &error));
+    QVERIFY(error.contains("missing"));
+}
+
+void QtVoxTests::windowGeneratesSpeech()
+{
+    SpeechEngine::replace(std::make_unique<FakeEngine>());
+    const auto restore = qScopeGuard([] { SpeechEngine::replace(nullptr); });
+    // Two installed voices; the test mode folder starts empty
+    const QDir voices(VoiceLibrary::folder());
+    QVERIFY(voices.path().contains("qttest"));
+    QVERIFY(QDir().mkpath(voices.path()));
+    for (const char* name : { "fake-a", "fake-many" }) {
+        QFile model(voices.filePath(QString(name) + ".onnx")), config(voices.filePath(QString(name) + ".onnx.json"));
+        QVERIFY(model.open(QIODevice::WriteOnly) && config.open(QIODevice::WriteOnly));
+        config.write(QByteArray(name) == "fake-many" ? R"({"num_speakers":2,"speaker_id_map":{"ann":0,"bob":1}})" : R"({"num_speakers":1})");
+    }
+    QCOMPARE(VoiceLibrary::installed().size(), 2);
+
+    writeAudio("audio/actor.wav");
+    Project setup;
+    setup.exportSettings.folder = path("spoken_out");
+    setup.speech.voices["Vasudan"].voice = "fake-a";
+    setup.speech.voices["Terran"].voice = "fake-many";
+    const struct { const char* name; const char* text; const char* species; } lines[] = {
+        { "s1", "!html <span class='blue'>Title</span>\nGreetings from Vasuda, pilots.", "Vasudan" },
+        { "s2", "Alpha 1, engage the GTD Orion.", "Terran" }, { "s3", "An unspeakable line.", "Terran" }, { "actor", "Recorded.", "Terran" } };
+    for (const auto& l : lines) {
+        Line line;
+        line.fileName = l.name;
+        line.text = l.text;
+        line.species = l.species;
+        if (line.fileName == "actor")
+            line.audioPath = path("audio/actor.wav");
+        setup.lines.push_back(line);
+    }
+    QVERIFY(setup.save(path("speech.qtvox")));
+
+    MainWindow window;
+    window.resize(1100, 700);
+    window.show();
+    window.openProject(path("speech.qtvox"));
+    auto* table = window.findChild<QTableView*>("lineTable");
+    auto* model = window.findChild<LineListModel*>();
+    QSignalSpy ready(&window, &MainWindow::previewReady);
+    QSignalSpy spoken(&window, &MainWindow::speechFinished);
+    const auto trigger = [&window](const char* name) { window.findChild<QAction*>(name)->trigger(); };
+    const auto status = [&window](int row) { return cell(window, row, LineListModel::Status); };
+    const auto saved = [&](int row) {
+        trigger("actionSave");
+        Project project;
+        project.load(path("speech.qtvox"));
+        return project.lines[size_t(row)];
+    };
+
+    QString message;
+    closeNextMessageBox(&message);
+    window.generateSpeech({ 0, 1, 2, 3 }, LineSpeech::Existing::Needed);
+    QVERIFY(spoken.wait(10000));
+    QTRY_VERIFY(!message.isEmpty());
+    QVERIFY(message.contains("s3") && message.contains("Cannot say that."));
+    QCOMPARE(status(0), "Ready");
+    QCOMPARE(status(1), "Ready");
+    QCOMPARE(status(2), "Failed");
+    QCOMPARE(cell(window, 3, LineListModel::Audio), "actor.wav");
+    QVERIFY(FakeEngine::spoken.contains("Greetings from Vasuda, pilots."));
+    QVERIFY(QFile::exists(path("speech/s1.wav")));
+    AudioBuffer audio;
+    QVERIFY(AudioFile::load(path("speech/s2.wav"), audio));
+    QVERIFY(std::abs(Dsp::loudnessDb(audio) - -23.5) < 0.1);
+    screenshot(window, "speech");
+
+    // Generated Vasudan speech gets its snippets like any other line
+    table->selectRow(0);
+    QVERIFY(ready.wait(5000));
+    QVERIFY(!saved(0).snippets.empty());
+
+    // Another take refreshes the preview even though the file name is the same
+    QTest::qWait(20);
+    trigger("actionGenerate");
+    QVERIFY(spoken.wait(10000));
+    QVERIFY(ready.wait(5000));
+    QVERIFY(QFile::exists(path("speech/s1.wav")) && !QFile::exists(path("speech/s1_2.wav")));
+
+    // A pronunciation change marks only lines that use the word, and Keep Audio accepts it
+    QTimer::singleShot(200, qApp, [&] {
+        auto* dialog = qobject_cast<SpeechSettingsDialog*>(QApplication::activeModalWidget());
+        QVERIFY(dialog);
+        dialog->findChild<QPushButton*>("addWordButton")->click();
+        auto* words = dialog->findChild<QTableWidget*>("wordTable");
+        words->item(0, 0)->setText("GTD");
+        words->item(0, 1)->setText("G T D");
+        screenshot(*dialog, "speech_settings");
+        dialog->accept();
+    });
+    trigger("actionSpeechSettings");
+    QCOMPARE(status(0), "Ready");
+    QCOMPARE(status(1), "Speech out of date");
+    model->acceptAudio({ 1 });
+    QCOMPARE(status(1), "Ready");
+
+    // Words and a voice of its own for one line
+    table->selectRow(1);
+    QTimer::singleShot(200, qApp, [&] {
+        auto* dialog = qobject_cast<SpokenTextDialog*>(QApplication::activeModalWidget());
+        QVERIFY(dialog);
+        QCOMPARE(dialog->spokenText(), QString());
+        QVERIFY(!dialog->voice());
+        dialog->findChild<QPlainTextEdit*>("spokenEdit")->setPlainText("Alpha One, engage that GTD.");
+        dialog->findChild<QGroupBox*>("voiceBox")->setChecked(true);
+        QSignalSpy heard(dialog, &SpokenTextDialog::auditionRequested);
+        FakeEngine::spoken.clear();
+        dialog->findChild<QPushButton*>("hearButton")->click();
+        QVERIFY(heard.wait(5000));
+        QCOMPARE(FakeEngine::spoken, QStringList("Alpha One, engage that G T D."));
+        screenshot(*dialog, "spoken_text");
+        dialog->accept();
+    });
+    trigger("actionSpokenText");
+    QCOMPARE(status(1), "Speech out of date");
+    const Line line = saved(1);
+    QCOMPARE(line.spokenText, "Alpha One, engage that GTD.");
+    QVERIFY(line.voice && line.voice->voice == "fake-many");
+
+    // Asking about recordings: only what is needed leaves them alone
+    table->selectAll();
+    QString question;
+    const auto choose = [&question](const QString& button) {
+        QTimer::singleShot(200, qApp, [&question, button] {
+            auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            if (!box)
+                return;
+            question = box->informativeText();
+            closeNextMessageBox();  // The one about the line that fails
+            for (QAbstractButton* b : box->buttons())
+                if (b->text().remove('&') == button)
+                    b->click();
+        });
+    };
+    choose("Only What Is Needed");
+    FakeEngine::spoken.clear();
+    trigger("actionGenerate");
+    QVERIFY(spoken.wait(10000));
+    QVERIFY(question.contains("recording"));
+    QCOMPARE(FakeEngine::spoken.size(), 2);     // The changed line and the failed one
+    QCOMPARE(cell(window, 3, LineListModel::Audio), "actor.wav");
+    QCOMPARE(status(1), "Ready");
+
+    // From text to finished files in a batch
+    QSignalSpy exported(&window, &MainWindow::exportFinished);
+    window.exportRows({ 0, 1 }, LineExport::Existing::Replace);
+    QVERIFY(exported.wait(10000));
+    QCOMPARE(status(0), "Exported");
+    QCOMPARE(status(1), "Exported");
+    QVERIFY(model->index(0, LineListModel::Text).data(Qt::ToolTipRole).toString().contains("Headings were left out."));
+    QVERIFY(QFile::exists(path("audio/actor.wav")));
+
+    for (const char* name : { "fake-a", "fake-many" })
+        for (const char* suffix : { ".onnx", ".onnx.json" })
+            QFile::remove(voices.filePath(QString(name) + suffix));
 }
 
 void QtVoxTests::windowPlays()

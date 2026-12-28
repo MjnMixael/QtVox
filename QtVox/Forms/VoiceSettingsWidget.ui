@@ -1,0 +1,183 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>VoiceSettingsWidget</class>
+ <widget class="QWidget" name="VoiceSettingsWidget">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>420</width>
+    <height>220</height>
+   </rect>
+  </property>
+  <layout class="QFormLayout" name="voiceForm">
+   <item row="0" column="0">
+    <widget class="QLabel" name="voiceLabel">
+     <property name="text">
+      <string>V&amp;oice:</string>
+     </property>
+     <property name="buddy">
+      <cstring>voiceCombo</cstring>
+     </property>
+    </widget>
+   </item>
+   <item row="0" column="1">
+    <layout class="QHBoxLayout" name="voiceRow">
+     <item>
+      <widget class="QComboBox" name="voiceCombo">
+       <property name="sizePolicy">
+        <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+         <horstretch>1</horstretch>
+         <verstretch>0</verstretch>
+        </sizepolicy>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QPushButton" name="voicesButton">
+       <property name="text">
+        <string>Get Voices...</string>
+       </property>
+       <property name="autoDefault">
+        <bool>false</bool>
+       </property>
+      </widget>
+     </item>
+    </layout>
+   </item>
+   <item row="1" column="0">
+    <widget class="QLabel" name="speakerLabel">
+     <property name="text">
+      <string>Spea&amp;ker:</string>
+     </property>
+     <property name="buddy">
+      <cstring>speakerCombo</cstring>
+     </property>
+    </widget>
+   </item>
+   <item row="1" column="1">
+    <widget class="QComboBox" name="speakerCombo">
+    </widget>
+   </item>
+   <item row="2" column="0">
+    <widget class="QLabel" name="speedLabel">
+     <property name="text">
+      <string>Sp&amp;eed:</string>
+     </property>
+     <property name="buddy">
+      <cstring>speedSpin</cstring>
+     </property>
+    </widget>
+   </item>
+   <item row="2" column="1">
+    <widget class="QSpinBox" name="speedSpin">
+     <property name="toolTip">
+      <string>Lower is slower</string>
+     </property>
+     <property name="suffix">
+      <string> %</string>
+     </property>
+     <property name="minimum">
+      <number>25</number>
+     </property>
+     <property name="maximum">
+      <number>400</number>
+     </property>
+     <property name="singleStep">
+      <number>5</number>
+     </property>
+    </widget>
+   </item>
+   <item row="3" column="0">
+    <widget class="QLabel" name="variationLabel">
+     <property name="text">
+      <string>Va&amp;riation:</string>
+     </property>
+     <property name="buddy">
+      <cstring>variationSpin</cstring>
+     </property>
+    </widget>
+   </item>
+   <item row="3" column="1">
+    <widget class="QSpinBox" name="variationSpin">
+     <property name="toolTip">
+      <string>How much each take differs. Lower is steadier and flatter.</string>
+     </property>
+     <property name="suffix">
+      <string> %</string>
+     </property>
+     <property name="minimum">
+      <number>0</number>
+     </property>
+     <property name="maximum">
+      <number>300</number>
+     </property>
+     <property name="singleStep">
+      <number>10</number>
+     </property>
+    </widget>
+   </item>
+   <item row="4" column="0">
+    <widget class="QLabel" name="pauseLabel">
+     <property name="text">
+      <string>&amp;Pause:</string>
+     </property>
+     <property name="buddy">
+      <cstring>pauseSpin</cstring>
+     </property>
+    </widget>
+   </item>
+   <item row="4" column="1">
+    <widget class="QDoubleSpinBox" name="pauseSpin">
+     <property name="toolTip">
+      <string>Between sentences</string>
+     </property>
+     <property name="suffix">
+      <string> s</string>
+     </property>
+     <property name="minimum">
+      <double>0</double>
+     </property>
+     <property name="maximum">
+      <double>10</double>
+     </property>
+     <property name="singleStep">
+      <double>0.05</double>
+     </property>
+    </widget>
+   </item>
+   <item row="5" column="1">
+    <layout class="QHBoxLayout" name="hearRow">
+     <item>
+      <widget class="QPushButton" name="hearButton">
+       <property name="text">
+        <string>&amp;Hear</string>
+       </property>
+       <property name="toolTip">
+        <string>Speak a sample, without the radio effect</string>
+       </property>
+       <property name="autoDefault">
+        <bool>false</bool>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QLabel" name="message">
+       <property name="wordWrap">
+        <bool>true</bool>
+       </property>
+       <property name="sizePolicy">
+        <sizepolicy hsizetype="Expanding" vsizetype="Preferred">
+         <horstretch>1</horstretch>
+         <verstretch>0</verstretch>
+        </sizepolicy>
+       </property>
+      </widget>
+     </item>
+    </layout>
+   </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

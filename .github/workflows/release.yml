@@ -66,6 +66,7 @@ jobs:
           $staging = "dist\QtVox"
           New-Item -ItemType Directory -Force -Path $staging | Out-Null
           Copy-Item "build\QtVox.exe" $staging
+          Copy-Item "build\piper" $staging -Recurse
           & "$env:QT_ROOT_DIR\bin\windeployqt.exe" `
             --release --no-translations --compiler-runtime `
             "$staging\QtVox.exe"
@@ -113,6 +114,7 @@ jobs:
                    "$appdir/usr/share/applications" \
                    "$appdir/usr/share/icons/hicolor/256x256/apps"
           cp build/QtVox "$appdir/usr/bin/QtVox"
+          cp -r build/piper "$appdir/usr/bin/piper"
           cp packaging/QtVox.png "$appdir/usr/share/icons/hicolor/256x256/apps/QtVox.png"
           {
             echo "[Desktop Entry]"

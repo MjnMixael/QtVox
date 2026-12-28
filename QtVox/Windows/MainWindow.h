@@ -3,6 +3,7 @@
 #include <QFutureWatcher>
 #include <QList>
 #include <QMainWindow>
+#include <QThreadPool>
 
 #include <atomic>
 #include <memory>
@@ -11,6 +12,7 @@
 #include "Project/LineExport.h"
 #include "Project/LineRender.h"
 #include "Project/Project.h"
+#include "Speech/LineSpeech.h"
 
 class LineListModel;
 class QAudioOutput;
@@ -36,10 +38,13 @@ public:
     void addAudioFiles(const QStringList& paths);
     void importScript(const QString& path);
     void matchRecordings(const QString& folder);
+    // Speaks lines into a "speech" folder beside the project
+    void generateSpeech(const QList<int>& rows, LineSpeech::Existing existing);
     void exportRows(const QList<int>& rows, LineExport::Existing existing);
 
 signals:
     void exportFinished();
+    void speechFinished();
     void previewReady();
 
 protected:
@@ -85,6 +90,12 @@ private:
     QList<int> selectedRows() const;
     QList<int> allRows() const;
 
+    void onGenerate();
+    void onSpokenText();
+    void onSpeechSettings();
+    void onSpeechDone();
+    // Nothing long is running
+    bool isIdle() const;
     void onExport(const QList<int>& rows);
     bool chooseExportFolder();
     void onExportDone();
@@ -125,6 +136,13 @@ private:
     QStringList m_exportErrors;
     int m_exported = 0;
     int m_exportSkipped = 0;
+
+    QThreadPool m_speechPool;       // One thread: a voice already uses every core
+    QFutureWatcher<SpeechResult> m_speechWatcher;
+    std::shared_ptr<std::atomic_bool> m_speechCancel;
+    QProgressDialog* m_speechProgress = nullptr;
+    QStringList m_speechErrors;
+    int m_spoken = 0;
 
     // One preview loads at a time; results for anything but the newest request are dropped
     QFutureWatcher<Preview> m_previewWatcher;

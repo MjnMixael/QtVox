@@ -16,6 +16,9 @@ const QStringList& extensions();
 // Converts to mono at SampleRate. Returns false and sets error on failure.
 bool load(const QString& path, AudioBuffer& buffer, QString* error = nullptr);
 
+// To SampleRate
+AudioBuffer resample(const AudioBuffer& in, int rate);
+
 // Quality runs from -0.1 to 1, a tenth of the usual 0 to 10 scale. BtA uses the highest.
 bool saveOgg(const QString& path, const AudioBuffer& buffer, float quality = 1.0f, QString* error = nullptr);
 

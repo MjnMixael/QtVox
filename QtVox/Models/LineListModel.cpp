@@ -64,10 +64,11 @@ void LineListModel::setTreatment(const QList<int>& rows, Treatment treatment)
     }
 }
 
-void LineListModel::setAudio(int row, const QString& path)
+void LineListModel::setAudio(int row, const QString& path, const QString& speechKey)
 {
     Line& line = m_project->lines[size_t(row)];
     line.audioPath = path;
+    line.speechKey = speechKey;
     line.audioOutdated = false;
     // Snippets picked for the old audio would not fit; they are picked again when needed
     if (!line.snippetsEdited)
@@ -75,13 +76,38 @@ void LineListModel::setAudio(int row, const QString& path)
     lineEdited(row);
 }
 
+void LineListModel::setSpeech(int row, const QString& spokenText, const std::optional<VoiceSettings>& voice)
+{
+    Line& line = m_project->lines[size_t(row)];
+    if (line.spokenText == spokenText && line.voice == voice)
+        return;
+    line.spokenText = spokenText;
+    line.voice = voice;
+    lineEdited(row);
+}
+
+void LineListModel::applySpeech(const SpeechResult& result)
+{
+    const int row = rowOf(result.lineId);
+    if (row < 0 || result.outcome == SpeechResult::Outcome::Cancelled)
+        return;
+    if (result.outcome == SpeechResult::Outcome::Done) {
+        setAudio(row, result.path, result.key);
+        return;
+    }
+    m_project->lines[size_t(row)].error = result.error;
+    updateRow(row);
+}
+
 void LineListModel::acceptAudio(const QList<int>& rows)
 {
     for (const int row : rows) {
         Line& line = m_project->lines[size_t(row)];
-        if (!line.audioOutdated)
+        const QString key = line.speechKey.isEmpty() ? QString() : m_project->speechKeyFor(line);
+        if (!line.audioOutdated && line.speechKey == key)
             continue;
         line.audioOutdated = false;
+        line.speechKey = key;
         lineEdited(row);
     }
 }
@@ -196,12 +222,17 @@ QVariant LineListModel::data(const QModelIndex& index, int role) const
 
     if (role == Qt::ToolTipRole) {
         if (index.column() == Status)
-            return status == LineStatus::TextChanged
+            return status == LineStatus::SpeechChanged
+                ? tr("The text, voice, or pronunciation changed after this was generated. Generate it again, or use Keep Audio.")
+                : status == LineStatus::TextChanged
                 ? tr("The text changed after this audio was made. Choose new audio, or use Keep Audio.") : line.error;
         if (index.column() == Audio)
             return QDir::toNativeSeparators(line.audioPath);
-        if (index.column() == Text)
-            return line.text;
+        if (index.column() == Text) {
+            // What to check in generated speech
+            const QStringList notes = line.speechKey.isEmpty() ? QStringList() : m_project->spokenTextFor(line).notes;
+            return notes.isEmpty() ? line.text : line.text + "\n\n" + notes.join('\n');
+        }
         return QVariant();
     }
 
@@ -211,7 +242,7 @@ QVariant LineListModel::data(const QModelIndex& index, int role) const
             return QColor(214, 84, 84);
         if (status == LineStatus::Exported)
             return QColor(64, 160, 96);
-        if (status == LineStatus::Changed || status == LineStatus::TextChanged)
+        if (status == LineStatus::Changed || status == LineStatus::TextChanged || status == LineStatus::SpeechChanged)
             return QColor(200, 134, 40);
         return QVariant();
     }
@@ -236,6 +267,7 @@ QVariant LineListModel::data(const QModelIndex& index, int role) const
         case LineStatus::NeedsAudio: return tr("Needs audio");
         case LineStatus::AudioMissing: return tr("Audio missing");
         case LineStatus::TextChanged: return tr("Text changed");
+        case LineStatus::SpeechChanged: return tr("Speech out of date");
         case LineStatus::Ready: return tr("Ready");
         case LineStatus::Exported: return tr("Exported");
         case LineStatus::Changed: return tr("Changed since export");

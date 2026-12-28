@@ -75,6 +75,8 @@ bool Project::load(const QString& path, QString* error)
     placement.longestBreak = placing["longestBreak"].toDouble(placement.longestBreak);
     placement.alienGainDb = placing["alienGainDb"].toDouble(placement.alienGainDb);
 
+    loaded.speech = SpeechSettings::fromJson(json["speech"].toObject());
+
     const QJsonArray array = json["lines"].toArray();
     loaded.lines.reserve(size_t(array.size()));
     for (const QJsonValue& value : array) {
@@ -93,6 +95,10 @@ bool Project::load(const QString& path, QString* error)
         for (const QJsonValue& s : snippets)
             line.snippets.push_back({ s["snippet"].toString(), std::max(0.0, s["start"].toDouble()),
                 s["gainDb"].toDouble(), s["locked"].toBool() });
+        line.spokenText = o["spokenText"].toString();
+        if (o["voice"].isObject())
+            line.voice = VoiceSettings::fromJson(o["voice"].toObject());
+        line.speechKey = o["speechKey"].toString();
         line.audioOutdated = o["audioOutdated"].toBool();
         line.exportKey = o["exportKey"].toString();
         loaded.lines.push_back(line);
@@ -127,6 +133,12 @@ bool Project::save(const QString& path, QString* error) const
             o["voiceStart"] = line.voiceStart;
             o["snippetsEdited"] = line.snippetsEdited;
         }
+        if (!line.spokenText.isEmpty())
+            o["spokenText"] = line.spokenText;
+        if (line.voice)
+            o["voice"] = line.voice->toJson();
+        if (!line.speechKey.isEmpty())
+            o["speechKey"] = line.speechKey;
         array.append(o);
     }
     const QJsonObject json{
@@ -144,6 +156,7 @@ bool Project::save(const QString& path, QString* error) const
             { "longestBreak", placement.longestBreak },
             { "alienGainDb", placement.alienGainDb },
         } },
+        { "speech", speech.toJson() },
         { "lines", array },
     };
 
@@ -234,6 +247,26 @@ QString Project::exportKey(const Line& line, const QString& audioStamp, const Ex
     return QString::fromLatin1(hash.result().toHex());
 }
 
+SpokenText Project::spokenTextFor(const Line& line) const
+{
+    if (line.spokenText.trimmed().isEmpty())
+        return SpokenText::prepare(line.text, speech.skipHeadings, speech.pronunciations);
+    return { SpokenText::pronounce(line.spokenText.simplified(), speech.pronunciations), {} };
+}
+
+VoiceSettings Project::voiceFor(const Line& line) const
+{
+    return line.voice ? *line.voice : speech.voices.value(line.species);
+}
+
+QString Project::speechKeyFor(const Line& line) const
+{
+    QCryptographicHash hash(QCryptographicHash::Sha1);
+    hash.addData(QJsonDocument(voiceFor(line).toJson()).toJson(QJsonDocument::Compact));
+    hash.addData(spokenTextFor(line).text.toUtf8());
+    return QString::fromLatin1(hash.result().toHex());
+}
+
 LineStatus Project::status(const Line& line) const
 {
     if (!line.error.isEmpty())
@@ -244,6 +277,8 @@ LineStatus Project::status(const Line& line) const
         return LineStatus::AudioMissing;
     if (line.audioOutdated)
         return LineStatus::TextChanged;
+    if (!line.speechKey.isEmpty() && line.speechKey != speechKeyFor(line))
+        return LineStatus::SpeechChanged;
     if (line.exportKey.isEmpty() || exportSettings.folder.isEmpty() || !QFileInfo::exists(outputPath(line)))
         return LineStatus::Ready;
     return line.exportKey == exportKeyFor(line) ? LineStatus::Exported : LineStatus::Changed;

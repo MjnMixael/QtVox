@@ -4,10 +4,12 @@
 #include <QString>
 #include <QStringList>
 
+#include <optional>
 #include <vector>
 
 #include "Alien/AutoPlace.h"
 #include "Audio/Preset.h"
+#include "Speech/SpeechSettings.h"
 
 enum class Treatment { Radio, Standard };
 
@@ -26,12 +28,16 @@ struct Line {
     double voiceStart = 0.0;    // Seconds into the mix
     bool snippetsEdited = false;// By hand, so nothing may replace them unasked
 
+    QString spokenText;         // Typed by hand; empty to work it out from the text
+    std::optional<VoiceSettings> voice; // Instead of the one for its species
+    QString speechKey;          // What the audio was generated from; empty for recordings
+
     bool audioOutdated = false; // The script changed after the audio was made
     QString exportKey;      // What the last export was made from; empty if never exported
     QString error;          // Why the last export failed; not saved
 };
 
-enum class LineStatus { NeedsAudio, AudioMissing, TextChanged, Ready, Exported, Changed, Failed };
+enum class LineStatus { NeedsAudio, AudioMissing, TextChanged, SpeechChanged, Ready, Exported, Changed, Failed };
 
 struct ExportSettings {
     enum class Format { Ogg, Wav };
@@ -64,6 +70,7 @@ public:
     std::vector<Line> lines;
     ExportSettings exportSettings;
     PlacementSettings placement;
+    SpeechSettings speech;
 
     // Leaves the project untouched on failure
     bool load(const QString& path, QString* error = nullptr);
@@ -83,6 +90,11 @@ public:
         const PlacementSettings& placement);
     // Changes when the file does; empty if it is missing
     static QString audioStamp(const QString& path);
+
+    SpokenText spokenTextFor(const Line& line) const;
+    VoiceSettings voiceFor(const Line& line) const;
+    // Changes whenever generating the line again would say something else or sound different
+    QString speechKeyFor(const Line& line) const;
 
     LineStatus status(const Line& line) const;
 

@@ -15,7 +15,7 @@
 
 QtVox is a Qt-based tool for making FreeSpace Open voice files. It takes recorded or generated lines, applies in-mission radio or standard processing, adds alien speech under a translated line, and exports game-ready audio in batches.
 
-**QtVox is in early development.** It can process Terran and Vasudan recordings; text-to-speech and custom presets are on the way. See [PLAN.md](PLAN.md) for the design and progress.
+**QtVox is in early development.** It can process Terran and Vasudan recordings. It can also speak lines from their text. Custom presets are on the way. See [PLAN.md](PLAN.md) for the design and progress.
 
 ## Features
 
@@ -33,13 +33,13 @@ QtVox is a Qt-based tool for making FreeSpace Open voice files. It takes recorde
 ## Planned Features
 
 - Configurable effects and beeps
-- Offline text-to-speech
+- Offline text-to-speech with [Piper](https://github.com/OHF-Voice/piper1-gpl): download voices in Tools > Voices, pick one per species, and generate a whole script at once
 - Shareable presets, species, and snippet packs for other mods
 - Cross-platform (Windows/Linux)
 
 ## Building
 
-QtVox builds with CMake and Qt 6.8.3 (Core, Gui, Widgets, Multimedia, Concurrent; Test for the developer tools) on Windows (MSVC) and Linux (GCC/Clang).
+QtVox builds with CMake and Qt 6.8.3 (Core, Gui, Widgets, Multimedia, Concurrent, Network; Test for the developer tools) on Windows (MSVC) and Linux (GCC/Clang).
 
 ### Requirements
 
@@ -65,12 +65,16 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=/pat
 cmake --build build
 ```
 
+Speech uses Piper, which CMake downloads and builds the first time (about 120 MB for ONNX Runtime, plus the sources of Piper, eSpeak NG, and Open JTalk). Add `-DQTVOX_PIPER=OFF` to leave it out; everything but speech still works. Building Piper needs CMake 3.26.
+
 Add `-DQTVOX_BUILD_TOOLS=OFF` to skip the developer tools (`QtVoxCheck` and `QtVoxTests`).
 
 ## Dependencies
 
 - **[libogg](https://github.com/xiph/ogg)** 1.3.5 and **[libvorbis](https://github.com/xiph/vorbis)** 1.3.7: OGG Vorbis reading and writing. BSD 3-Clause.
 - **[dr_libs](https://github.com/mackron/dr_libs)**: WAV, MP3, and FLAC reading. Public domain or MIT-0.
+
+- **[Piper](https://github.com/OHF-Voice/piper1-gpl)** 1.9.2: text-to-speech, loaded when needed. GPL v3. Voices are downloaded separately and each has its own license.
 
 ## Credits
 

@@ -9,6 +9,7 @@
 #include "Project/LineExport.h"
 #include "Project/Project.h"
 #include "Script/ScriptImport.h"
+#include "Speech/LineSpeech.h"
 
 // The project's lines as a table. All edits to lines go through here.
 class LineListModel : public QAbstractTableModel
@@ -29,7 +30,10 @@ public:
     void addLines(std::vector<Line> lines);
     void removeRows(QList<int> rows);
     void setTreatment(const QList<int>& rows, Treatment treatment);
-    void setAudio(int row, const QString& path);
+    // The key is for generated speech; see Line::speechKey
+    void setAudio(int row, const QString& path, const QString& speechKey = QString());
+    void setSpeech(int row, const QString& spokenText, const std::optional<VoiceSettings>& voice);
+    void applySpeech(const SpeechResult& result);
     // The audio is right for the current text after all
     void acceptAudio(const QList<int>& rows);
     // Adds and updates the included rows. Existing lines keep everything but their text.

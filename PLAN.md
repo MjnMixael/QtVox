@@ -68,7 +68,7 @@ A table opens before anything is generated:
 
 ### Text cleanup for TTS
 
-Display text and spoken text are stored separately. Strip FreeSpace color codes and HTML (BtA briefings start with `!html` and hold tags; headings such as the place and date are in there too), and flag variables such as `$callsign`, which cannot be spoken. A per-project pronunciation list (word, say it as) covers names like Vasudan ships.
+Display text and spoken text are stored separately. Strip FreeSpace color codes, HTML, and sound notes such as `<static>`. Briefing headings (the place and date, and title lines) are left out unless the user says otherwise; whether the finished BtA briefings speak them has not been checked. Key names such as `$Tab$` are spoken as written and flagged; variables such as `$shotCounter` are left out and flagged. A per-project pronunciation list (word, say it as) covers names like Vasudan ships.
 
 ### Matching recordings
 
@@ -211,8 +211,10 @@ Piper: neural, runs offline. Keep it behind a small interface so another engine 
 - The voice does not need to be British or male. Choose on pronunciation and overall sound. The current voice was only the best found on that site.
 - Audition English voices of any accent or gender, using the same BtA lines, both dry and through the full Vasudan chain. Check each voice's license first.
 - Voices checked so far: `northern_english_male` (CC BY-SA 4.0, 63 MB) and `alan` (model card says all rights reserved, no commercial use). **Do not ship or default to `alan`.**
-- No other voices or licenses are checked yet, including all en_US voices.
-- Open: whether prebuilt Windows and Linux binaries exist. That decides between linking the C/C++ library and running Piper as a separate program.
+- License notes of all 41 English voices were read. First choices to audition, none restricted to non-commercial use: `northern_english_male` (CC BY-SA), `alba` (CC BY), `cori-high`, `norman`, and `kristin` (public domain), `joe` (CC0). Non-commercial: `hfc_*`, `ryan`, `semaine`, `l2arctic`.
+- Current releases have only Python packages, and the last ready-made programs are from 2023. QtVox builds the C library from the 1.9.2 source and loads it at run time from a `piper` folder beside the program, so it still builds and runs without it.
+- On Windows, load Piper's `onnxruntime.dll` by full path first, or the older one in System32 can be picked up instead.
+- Piper opens files by narrow names and its parts disagree about the encoding, so `QtVox.manifest` sets the program to UTF-8. It also throws C++ exceptions out of its C functions; `PiperEngine` catches them.
 - `ai-voice-example.wav` is the quality bar, not a voice to imitate.
 - Voice, speed, and variation are settings, per species profile with a per-line override. Any species can use TTS.
 - Voices are downloaded on request, not bundled.
@@ -243,6 +245,11 @@ Proposed to match QtVP: Qt 6.8.3, CMake, C++17, GPL v3, Windows and Linux, `.ui`
 - Phase 5 is done on Windows but the user has not tried it, and nothing has been checked by ear. `Alien` in `QtVoxCore` has `SnippetPack` and `AutoPlace`. `LineRender` turns a line into finished audio for both preview and export, and fills an empty alien track. `SnippetEditor` and `TimelineView` are the editor.
 - An alien track is filled the first time its line is previewed or exported. New audio clears it unless it was edited by hand. A species has a track if its profile has a snippet folder.
 - `QtVoxCheck --export <project>` exports a whole project and prints the placements it made.
+- Phase 6 runs with the real Piper library on Windows, checked with six voices, folders with accents and Japanese names, and a damaged voice. Not checked: the Linux build and the release workflow. Left: the user picks a voice by ear.
+- `QtVoxCheck --speak <project> <voices folder>` speaks and exports a whole project. `QTVOX_TEST_VOICES` points the tests at real voices.
+- `Speech` in `QtVoxCore` has `SpokenText` (cleanup and pronunciations), `PiperEngine`, `VoiceLibrary` (installed voices and the download list), and `LineSpeech` (plans and generates lines). Speech goes in a `speech` folder beside the project, and a file that is not the line's own speech is never overwritten.
+- A generated line stores a key of its words and voice, which is how "speech out of date" is found. Speech is set to -23.5 dB, the middle of the raw takes (less if it would peak over -1 dB), because the radio distortion depends on level.
+- Cleanup was run on the text of all 5,791 real mission lines; 291 had something to flag.
 - Species, beeps, presets, and the snippet pack are built in until phase 7.
 
 ## Phases

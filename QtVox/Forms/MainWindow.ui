@@ -163,6 +163,9 @@
     <addaction name="actionAddAudio"/>
     <addaction name="actionAddLine"/>
     <addaction name="separator"/>
+    <addaction name="actionGenerate"/>
+    <addaction name="actionSpokenText"/>
+    <addaction name="separator"/>
     <addaction name="actionSetAudio"/>
     <addaction name="actionKeepAudio"/>
     <addaction name="actionMatch"/>
@@ -186,6 +189,9 @@
     <property name="title">
      <string>&amp;Tools</string>
     </property>
+    <addaction name="actionSpeechSettings"/>
+    <addaction name="actionVoices"/>
+    <addaction name="separator"/>
     <addaction name="actionOptions"/>
    </widget>
    <widget class="QMenu" name="menuHelp">
@@ -220,6 +226,7 @@
    <addaction name="separator"/>
    <addaction name="actionImport"/>
    <addaction name="actionAddAudio"/>
+   <addaction name="actionGenerate"/>
    <addaction name="separator"/>
    <addaction name="actionExportSelected"/>
    <addaction name="actionExportAll"/>
@@ -266,6 +273,44 @@
    </property>
    <property name="shortcut">
     <string>Ctrl+I</string>
+   </property>
+  </action>
+  <action name="actionGenerate">
+   <property name="text">
+    <string>&amp;Generate Speech</string>
+   </property>
+   <property name="toolTip">
+    <string>Read the selected lines aloud with their voices</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+G</string>
+   </property>
+  </action>
+  <action name="actionSpokenText">
+   <property name="text">
+    <string>Spo&amp;ken Text...</string>
+   </property>
+   <property name="toolTip">
+    <string>Change how the selected line is read, or its voice</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+T</string>
+   </property>
+  </action>
+  <action name="actionSpeechSettings">
+   <property name="text">
+    <string>&amp;Speech Settings...</string>
+   </property>
+   <property name="toolTip">
+    <string>Voices for each species, and how to say names</string>
+   </property>
+  </action>
+  <action name="actionVoices">
+   <property name="text">
+    <string>&amp;Voices...</string>
+   </property>
+   <property name="toolTip">
+    <string>Download or remove voices</string>
    </property>
   </action>
   <action name="actionMatch">

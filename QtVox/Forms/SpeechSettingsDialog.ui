@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>SpeechSettingsDialog</class>
+ <widget class="QDialog" name="SpeechSettingsDialog">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>540</width>
+    <height>600</height>
+   </rect>
+  </property>
+  <property name="windowTitle">
+   <string>Speech Settings</string>
+  </property>
+  <layout class="QVBoxLayout" name="speechLayout">
+   <item>
+    <widget class="QTabWidget" name="speciesTabs">
+    </widget>
+   </item>
+   <item>
+    <widget class="QCheckBox" name="headingsCheck">
+     <property name="text">
+      <string>&amp;Leave out briefing headings</string>
+     </property>
+     <property name="toolTip">
+      <string>The place and date at the top of a briefing, and title lines</string>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QGroupBox" name="wordBox">
+     <property name="title">
+      <string>Pronunciation</string>
+     </property>
+     <layout class="QVBoxLayout" name="wordLayout">
+      <item>
+       <widget class="QTableWidget" name="wordTable">
+        <property name="selectionMode">
+         <enum>QAbstractItemView::SingleSelection</enum>
+        </property>
+        <column>
+         <property name="text">
+          <string>Word</string>
+         </property>
+        </column>
+        <column>
+         <property name="text">
+          <string>Say It As</string>
+         </property>
+        </column>
+       </widget>
+      </item>
+      <item>
+       <layout class="QHBoxLayout" name="wordButtons">
+        <item>
+         <widget class="QPushButton" name="addWordButton">
+          <property name="text">
+           <string>&amp;Add</string>
+          </property>
+          <property name="autoDefault">
+           <bool>false</bool>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="removeWordButton">
+          <property name="text">
+           <string>&amp;Remove</string>
+          </property>
+          <property name="autoDefault">
+           <bool>false</bool>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="hearWordButton">
+          <property name="text">
+           <string>Hear &amp;Word</string>
+          </property>
+          <property name="autoDefault">
+           <bool>false</bool>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <spacer name="wordSpacer">
+          <property name="orientation">
+           <enum>Qt::Horizontal</enum>
+          </property>
+          <property name="sizeHint" stdset="0">
+           <size>
+            <width>20</width>
+            <height>20</height>
+           </size>
+          </property>
+         </spacer>
+        </item>
+       </layout>
+      </item>
+      <item>
+       <widget class="QLabel" name="wordNote">
+        <property name="text">
+         <string>Words in all capitals only match capitals.</string>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QDialogButtonBox" name="buttonBox">
+     <property name="standardButtons">
+      <set>QDialogButtonBox::Cancel|QDialogButtonBox::Ok</set>
+     </property>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>
