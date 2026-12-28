@@ -130,6 +130,7 @@ private:
     Ui::MainWindow* ui;
     Project m_project;
     LineListModel* m_model;
+    QMenu* m_folderMenu = nullptr;
     QMenu* m_recentMenu;
     QString m_projectPath;
 

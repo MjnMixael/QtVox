@@ -245,7 +245,7 @@ Proposed to match QtVP: Qt 6.8.3, CMake, C++17, GPL v3, Windows and Linux, `.ui`
 - Phase 5 is done on Windows but the user has not tried it, and nothing has been checked by ear. `Alien` in `QtVoxCore` has `SnippetPack` and `AutoPlace`. `LineRender` turns a line into finished audio for both preview and export, and fills an empty alien track. `SnippetEditor` and `TimelineView` are the editor.
 - An alien track is filled the first time its line is previewed or exported. New audio clears it unless it was edited by hand. A species has a track if its profile has a snippet folder.
 - `QtVoxCheck --export <project>` exports a whole project and prints the placements it made.
-- Phase 6 runs with the real Piper library on Windows, checked with six voices, folders with accents and Japanese names, and a damaged voice. Not checked: the Linux build and the release workflow. Left: the user picks a voice by ear.
+- Phase 6 runs with the real Piper library on Windows, checked with six voices, folders with accents and Japanese names, and a damaged voice. Left: the user picks a voice by ear.
 - `QtVoxCheck --speak <project> <voices folder>` speaks and exports a whole project. `QTVOX_TEST_VOICES` points the tests at real voices.
 - `Speech` in `QtVoxCore` has `SpokenText` (cleanup and pronunciations), `PiperEngine`, `VoiceLibrary` (installed voices and the download list), and `LineSpeech` (plans and generates lines). Speech goes in a `speech` folder beside the project, and a file that is not the line's own speech is never overwritten.
 - A generated line stores a key of its words and voice, which is how "speech out of date" is found. Speech is set to -23.5 dB, the middle of the raw takes (less if it would peak over -1 dB), because the radio distortion depends on level.
@@ -256,7 +256,9 @@ Proposed to match QtVP: Qt 6.8.3, CMake, C++17, GPL v3, Windows and Linux, `.ui`
 - `SoundBundle` writes `.qtvoxspecies` and `.qtvoxpreset` files (one CBOR format) with the audio inside. Importing never replaces anything, unpacks into `sounds` beside the project, and refuses names that lead elsewhere or are not audio.
 - A species' snippet choices are saved in the project. `pack.json` in a pack folder is read but never written.
 - A snippet file replaced by one of the same name does not mark lines as changed since export; replaced beeps do.
-- Not built yet, from Configuration: export sample rate and subfolder rules.
+- Phase 8 has started. Exports can use 22050, 44100, or 48000 Hz, and can be sorted into the game's voice folders. Each line has a folder, from its script section or the folder its audio came from. Messages go to `special`, because a script does not say which are persona lines.
+- The release workflow ran on December 28, 2026 without publishing, and both systems built and packaged. Since then it also runs the tests with two real voices, and runs `QtVox --check` on the finished packages, which reports missing speech or playback. Those steps have not run on GitHub yet.
+- The app's version comes from the release tag; other builds show the one in `CMakeLists.txt`.
 
 ## Phases
 

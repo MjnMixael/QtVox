@@ -104,6 +104,18 @@ void ScriptImport::check(QList<ImportRow>& rows, const Project& project)
     }
 }
 
+QString ScriptImport::voiceFolder(ScriptLine::Section section)
+{
+    switch (section) {
+    case ScriptLine::Section::None: return QString();
+    case ScriptLine::Section::CommandBriefing: return "command_briefings";
+    case ScriptLine::Section::Briefing: return "briefing";
+    case ScriptLine::Section::Debriefing: return "debriefing";
+    case ScriptLine::Section::Message: return "special";
+    }
+    return QString();
+}
+
 QString ScriptImport::sectionName(ScriptLine::Section section)
 {
     switch (section) {

@@ -79,9 +79,15 @@ ExportResult LineExport::run(const ExportJob& job)
         return result;
     const AudioBuffer& buffer = render.processed;
 
+    const QString folder = QFileInfo(job.outputPath).absolutePath();
+    if (!QDir().mkpath(folder)) {
+        result.error = tr("Cannot create the folder %1.").arg(QDir::toNativeSeparators(folder));
+        return result;
+    }
+    const int rate = job.settings.sampleRate;
     const bool saved = job.settings.format == ExportSettings::Format::Wav
-        ? AudioFile::saveWav(job.outputPath, buffer, &result.error)
-        : AudioFile::saveOgg(job.outputPath, buffer, float(job.settings.quality) / 10.0f, &result.error);
+        ? AudioFile::saveWav(job.outputPath, buffer, &result.error, rate)
+        : AudioFile::saveOgg(job.outputPath, buffer, float(job.settings.quality) / 10.0f, &result.error, rate);
     if (!saved)
         return result;
 

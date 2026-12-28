@@ -18,7 +18,7 @@ class LineListModel : public QAbstractTableModel
     Q_OBJECT
 
 public:
-    enum Column { FileName, Text, Speaker, Species, TreatmentColumn, Audio, Status, ColumnCount };
+    enum Column { FileName, Text, Speaker, Species, TreatmentColumn, Folder, Audio, Status, ColumnCount };
 
     // The choices for a combo box editor, as a QStringList
     static constexpr int ChoicesRole = Qt::UserRole;
@@ -31,6 +31,7 @@ public:
     void addLines(std::vector<Line> lines);
     void removeRows(QList<int> rows);
     void setTreatment(const QList<int>& rows, Treatment treatment);
+    void setFolder(const QList<int>& rows, const QString& folder);
     // The key is for generated speech; see Line::speechKey
     void setAudio(int row, const QString& path, const QString& speechKey = QString());
     void setSpeech(int row, const QString& spokenText, const std::optional<VoiceSettings>& voice);

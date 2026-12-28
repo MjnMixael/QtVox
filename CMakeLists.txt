@@ -218,7 +218,9 @@ qt_add_executable(QtVox WIN32
     QtVox/Resources.qrc
 )
 
-target_compile_definitions(QtVox PRIVATE QTVOX_VERSION="${PROJECT_VERSION}")
+# Releases take it from their tag.
+set(QTVOX_VERSION "${PROJECT_VERSION}" CACHE STRING "Version shown in the app")
+target_compile_definitions(QtVox PRIVATE QTVOX_VERSION="${QTVOX_VERSION}")
 
 target_link_libraries(QtVox PRIVATE QtVoxGui)
 

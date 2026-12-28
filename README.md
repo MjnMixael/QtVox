@@ -27,7 +27,8 @@ QtVox is a Qt-based tool for making FreeSpace Open voice files. It takes recorde
 - Importing an updated script keeps finished work and marks the lines whose text changed
 - Matching a folder of recordings to lines by file name
 - Preview with a waveform, and comparison with the original recording
-- Batch export to OGG or WAV; one bad line does not stop the rest
+- Batch export to OGG or WAV at 22, 44.1, or 48 kHz; one bad line does not stop the rest
+- Optional sorting of exported lines into the game's voice folders
 - Reads WAV, OGG, MP3, and FLAC. Source audio is never changed
 - Offline text-to-speech with [Piper](https://github.com/OHF-Voice/piper1-gpl): download voices in Tools > Voices, pick one per species, and generate a whole script at once
 - Every effect and beep can be changed in Tools > Presets, with a preview on a real line and an optional limiter

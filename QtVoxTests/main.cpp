@@ -41,6 +41,7 @@
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTimer>
+#include <QtEndian>
 #include <QToolButton>
 
 #include <algorithm>
@@ -161,6 +162,8 @@ private slots:
     void plansSpeech();
     void limits();
     void savesSounds();
+    void exportsRatesAndFolders();
+    void windowSortsFolders();
     void combinesPacks();
     void sharesSpecies();
     void windowEditsPresets();
@@ -870,6 +873,130 @@ void QtVoxTests::savesSounds()
     line.fileName = "x";
     line.persona = "Anc-1";
     QCOMPARE(ScriptImport::makeRows({ line }, project.sounds.species).rows[0].species, "Ancient");
+}
+
+void QtVoxTests::exportsRatesAndFolders()
+{
+    writeAudio("audio/rate.wav", 2.0, 1000);
+    Project project;
+    project.exportSettings.folder = path("rates");
+    Line line;
+    line.fileName = "rate";
+    line.audioPath = path("audio/rate.wav");
+    line.folder = "briefing";
+    project.lines = { line };
+    const QString usual = project.exportKeyFor(line);
+
+    // The header has the rate, and the audio comes back the same length and level
+    AudioBuffer reference;
+    double level = 0;
+    for (const int rate : { 44100, 22050, 48000 }) {
+        for (const auto format : { ExportSettings::Format::Wav, ExportSettings::Format::Ogg }) {
+            project.exportSettings.sampleRate = rate;
+            project.exportSettings.format = format;
+            const auto plan = LineExport::plan(project, { 0 }, LineExport::Existing::Replace);
+            QCOMPARE(plan.jobs.size(), 1);
+            const ExportResult result = LineExport::run(plan.jobs[0]);
+            QVERIFY2(result.outcome == ExportResult::Outcome::Done, qPrintable(result.error));
+            QFile file(project.outputPath(line));
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            const QByteArray data = file.readAll();
+            const qsizetype at = format == ExportSettings::Format::Wav ? 24 : data.indexOf("\x01vorbis") + 12;
+            QCOMPARE(int(qFromLittleEndian<quint32>(data.constData() + at)), rate);
+            AudioBuffer back;
+            QVERIFY(AudioFile::load(project.outputPath(line), back));
+            double sum = 0;
+            for (const float v : back)
+                sum += double(v) * double(v);
+            const double power = 10 * std::log10(sum / double(back.size()));
+            if (reference.empty()) {
+                reference = back;
+                level = power;
+            }
+            QVERIFY(std::abs(double(back.size()) - double(reference.size())) <= 4);
+            QVERIFY2(std::abs(power - level) < 0.5, qPrintable(QString("%1 %2").arg(rate).arg(power - level)));
+        }
+    }
+    QVERIFY(project.exportKeyFor(line) != usual);
+
+    // Folders only count when asked for
+    QCOMPARE(project.outputPath(line), path("rates/rate.ogg"));
+    project.exportSettings.subfolders = true;
+    QCOMPARE(project.outputPath(line), path("rates/briefing/rate.ogg"));
+    const auto plan = LineExport::plan(project, { 0 }, LineExport::Existing::Replace);
+    QVERIFY(LineExport::run(plan.jobs[0]).outcome == ExportResult::Outcome::Done);
+    QVERIFY(QFile::exists(path("rates/briefing/rate.ogg")));
+
+    QVERIFY(project.save(path("rates.qtvox")));
+    Project loaded;
+    QVERIFY(loaded.load(path("rates.qtvox")));
+    QCOMPARE(loaded.exportSettings.sampleRate, 48000);
+    QVERIFY(loaded.exportSettings.subfolders);
+    QCOMPARE(loaded.lines[0].folder, "briefing");
+    QFile bad(path("badfolder.qtvox"));
+    QVERIFY(bad.open(QIODevice::WriteOnly));
+    bad.write(R"({"app":"QtVox","version":1,"export":{"sampleRate":7,"subfolders":true},"lines":[{"file":"a","folder":"../.."}]})");
+    bad.close();
+    QVERIFY(loaded.load(path("badfolder.qtvox")));
+    QCOMPARE(loaded.exportSettings.sampleRate, 44100);
+    QVERIFY(loaded.lines[0].folder.isEmpty());
+
+    // Script sections all go to folders the game knows
+    for (const auto section : { ScriptLine::Section::CommandBriefing, ScriptLine::Section::Briefing,
+             ScriptLine::Section::Debriefing, ScriptLine::Section::Message })
+        QVERIFY(Project::voiceFolders().contains(ScriptImport::voiceFolder(section)));
+}
+
+void QtVoxTests::windowSortsFolders()
+{
+    QVERIFY(QDir(m_dir.path()).mkpath("audio/debriefing"));
+    writeAudio("audio/debriefing/sorted.wav", 1.0, 800);
+    writeAudio("audio/unsorted.wav", 1.0, 800);
+    Project setup;
+    setup.exportSettings.folder = path("sorted_out");
+    QVERIFY(setup.save(path("sorted.qtvox")));
+    MainWindow window;
+    window.resize(1200, 600);
+    window.show();
+    window.openProject(path("sorted.qtvox"));
+    window.addAudioFiles({ path("audio/debriefing/sorted.wav"), path("audio/unsorted.wav") });
+    auto* table = window.findChild<QTableView*>("lineTable");
+    QVERIFY(table->isColumnHidden(LineListModel::Folder));
+
+    bool ran = false;
+    QTimer::singleShot(200, qApp, [&] {
+        auto* dialog = qobject_cast<ProjectSettingsDialog*>(QApplication::activeModalWidget());
+        QVERIFY(dialog);
+        QCOMPARE(dialog->findChild<QComboBox*>("rateCombo")->currentData().toInt(), 44100);
+        dialog->findChild<QCheckBox*>("subfoldersCheck")->setChecked(true);
+        screenshot(*dialog, "project_settings");
+        ran = true;
+        dialog->accept();
+    });
+    window.findChild<QAction*>("actionProjectSettings")->trigger();
+    QVERIFY(ran);
+    QVERIFY(!table->isColumnHidden(LineListModel::Folder));
+    QCOMPARE(cell(window, 0, LineListModel::Folder), "debriefing");
+    QCOMPARE(cell(window, 1, LineListModel::Folder), "");
+
+    // The menu sets the selected lines
+    table->selectRow(1);
+    bool set = false;
+    for (QAction* action : window.findChild<QMenu*>("menuLines")->actions())
+        if (action->menu())
+            for (QAction* folder : action->menu()->actions())
+                if (folder->text() == "personas") {
+                    folder->trigger();
+                    set = true;
+                }
+    QVERIFY(set);
+    QSignalSpy exported(&window, &MainWindow::exportFinished);
+    window.exportRows({ 0, 1 }, LineExport::Existing::Replace);
+    QVERIFY(exported.wait(10000));
+    QVERIFY(QFile::exists(path("sorted_out/debriefing/sorted.ogg")));
+    QVERIFY(QFile::exists(path("sorted_out/personas/unsorted.ogg")));
+    QCOMPARE(cell(window, 1, LineListModel::Status), "Exported");
+    screenshot(window, "folders");
 }
 
 void QtVoxTests::combinesPacks()

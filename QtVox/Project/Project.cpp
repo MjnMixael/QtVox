@@ -66,6 +66,10 @@ bool Project::load(const QString& path, QString* error)
     loaded.exportSettings.format = exporting["format"].toString() == "wav"
         ? ExportSettings::Format::Wav : ExportSettings::Format::Ogg;
     loaded.exportSettings.quality = std::clamp(exporting["quality"].toInt(10), 0, 10);
+    const int rate = exporting["sampleRate"].toInt();
+    if (sampleRates().contains(rate))
+        loaded.exportSettings.sampleRate = rate;
+    loaded.exportSettings.subfolders = exporting["subfolders"].toBool();
 
     if (!SoundSetup::load(json, base, loaded.sounds, error))
         return false;
@@ -89,6 +93,9 @@ bool Project::load(const QString& path, QString* error)
         line.species = o["species"].toString("Terran");
         line.treatment = o["treatment"].toString() == "standard" ? Treatment::Standard : Treatment::Radio;
         line.audioPath = toAbsolute(base, o["audio"].toString());
+        // Anything else could lead outside the export folder
+        if (voiceFolders().contains(o["folder"].toString()))
+            line.folder = o["folder"].toString();
         line.voiceStart = std::max(0.0, o["voiceStart"].toDouble());
         line.snippetsEdited = o["snippetsEdited"].toBool();
         const QJsonArray snippets = o["snippets"].toArray();
@@ -133,6 +140,8 @@ bool Project::save(const QString& path, QString* error) const
             o["voiceStart"] = line.voiceStart;
             o["snippetsEdited"] = line.snippetsEdited;
         }
+        if (!line.folder.isEmpty())
+            o["folder"] = line.folder;
         if (!line.spokenText.isEmpty())
             o["spokenText"] = line.spokenText;
         if (line.voice)
@@ -148,6 +157,8 @@ bool Project::save(const QString& path, QString* error) const
             { "folder", toRelative(base, exportSettings.folder) },
             { "format", exportSettings.format == ExportSettings::Format::Wav ? "wav" : "ogg" },
             { "quality", exportSettings.quality },
+            { "sampleRate", exportSettings.sampleRate },
+            { "subfolders", exportSettings.subfolders },
         } },
         { "speech", speech.toJson() },
         { "lines", array },
@@ -177,7 +188,20 @@ bool Project::hasAlienTrack(const Line& line) const
 QString Project::outputPath(const Line& line) const
 {
     const char* extension = exportSettings.format == ExportSettings::Format::Wav ? ".wav" : ".ogg";
-    return QDir(exportSettings.folder).filePath(line.fileName + extension);
+    const QString inside = exportSettings.subfolders && !line.folder.isEmpty() ? line.folder + '/' : QString();
+    return QDir(exportSettings.folder).filePath(inside + line.fileName + extension);
+}
+
+const QStringList& Project::voiceFolders()
+{
+    static const QStringList list{ "briefing", "command_briefings", "debriefing", "personas", "special", "training" };
+    return list;
+}
+
+const QList<int>& Project::sampleRates()
+{
+    static const QList<int> list{ 22050, 44100, 48000 };
+    return list;
 }
 
 QString Project::audioStamp(const QString& path)
@@ -222,6 +246,9 @@ QString Project::exportKey(const Line& line, const QString& audioStamp, const Ex
     }
     hash.addData(settings.format == ExportSettings::Format::Wav
         ? QByteArray("wav") : "ogg" + QByteArray::number(settings.quality));
+    // Left out at the usual rate, so lines exported before it could change stay exported
+    if (settings.sampleRate != SampleRate)
+        hash.addData(QByteArray::number(settings.sampleRate));
     return QString::fromLatin1(hash.result().toHex());
 }
 

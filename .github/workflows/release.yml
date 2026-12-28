@@ -43,6 +43,31 @@ jobs:
           cache: true
           modules: qtmultimedia
 
+      - name: Cache test voices
+        id: voices
+        uses: actions/cache@v5
+        with:
+          path: test-voices
+          key: test-voices-1
+          enableCrossOsArchive: true
+
+      - name: Download test voices
+        if: steps.voices.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          mkdir -p test-voices && cd test-voices
+          for voice in joe norman; do
+            for ending in onnx onnx.json; do
+              curl -fL --retry 3 -O "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/$voice/medium/en_US-$voice-medium.$ending"
+            done
+          done
+
+      # The app shows the tag without its prefix
+      - name: Set version
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: echo "VERSION_FLAG=-DQTVOX_VERSION=$(echo "$GITHUB_REF_NAME" | sed -E 's/^(Version_|[Vv])//')" >> "$GITHUB_ENV"
+
       # ---- Windows -------------------------------------------------------
       - name: Set up MSVC (Windows)
         if: runner.os == 'Windows'
@@ -55,8 +80,17 @@ jobs:
         shell: pwsh
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release `
-            -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR"
+            -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR" $(if ($env:VERSION_FLAG) { $env:VERSION_FLAG })
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cmake --build build --parallel
+
+      - name: Test (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QTVOX_TEST_VOICES: ${{ github.workspace }}/test-voices
+        run: ./build/QtVoxTests.exe -o -,txt
 
       - name: Package with windeployqt (Windows)
         if: runner.os == 'Windows'
@@ -70,10 +104,23 @@ jobs:
           & "$env:QT_ROOT_DIR\bin\windeployqt.exe" `
             --release --no-translations --compiler-runtime `
             "$staging\QtVox.exe"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Copy-Item "README.md","LICENSE" $staging -ErrorAction SilentlyContinue
           $zip = "QtVox-$name-win64.zip"
           Compress-Archive -Path "dist\QtVox\*" -DestinationPath $zip -Force
           "ASSET=$zip" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      # Without Qt on the path, so anything left out of the package shows
+      - name: Check package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Expand-Archive $env:ASSET check
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          Remove-Item Env:QT_PLUGIN_PATH, Env:QT_ROOT_DIR -ErrorAction SilentlyContinue
+          $app = Start-Process "check\QtVox.exe" "--check" -PassThru
+          if (-not $app.WaitForExit(60000)) { $app.Kill(); throw "QtVox did not finish" }
+          if ($app.ExitCode) { throw "QtVox --check returned $($app.ExitCode)" }
 
       - name: Upload build artifact (Windows)
         if: runner.os == 'Windows'
@@ -90,7 +137,7 @@ jobs:
           # ninja for the build; libgl + libxcb-* for the Qt 'xcb' platform
           # plugin; libpulse/libasound for the multimedia backend.
           sudo apt-get install -y \
-            ninja-build \
+            ninja-build xvfb \
             libgl1-mesa-dev libxkbcommon-dev \
             libxcb1-dev libxcb-cursor0 libxcb-icccm4 libxcb-image0 \
             libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 \
@@ -101,8 +148,15 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR"
+            -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR" ${VERSION_FLAG:-}
           cmake --build build --parallel
+
+      - name: Test (Linux)
+        if: runner.os == 'Linux'
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QTVOX_TEST_VOICES: ${{ github.workspace }}/test-voices
+        run: ./build/QtVoxTests -o -,txt
 
       - name: Package AppImage (Linux)
         if: runner.os == 'Linux'
@@ -153,6 +207,17 @@ jobs:
 
           echo "APPIMAGE=$appimage" >> "$GITHUB_ENV"
           echo "KNZIP=$knzip" >> "$GITHUB_ENV"
+
+      # Without Qt's own paths, so anything left out of the packages shows
+      - name: Check packages (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          unset LD_LIBRARY_PATH QT_PLUGIN_PATH QT_ROOT_DIR
+          mv "$RUNNER_WORKSPACE/Qt" "$RUNNER_WORKSPACE/Qt-hidden"
+          unzip -q "$KNZIP" -d check
+          timeout 60 xvfb-run -a check/usr/bin/QtVox --check
+          APPIMAGE_EXTRACT_AND_RUN=1 timeout 60 xvfb-run -a "./$APPIMAGE" --check
+          mv "$RUNNER_WORKSPACE/Qt-hidden" "$RUNNER_WORKSPACE/Qt"
 
       - name: Upload build artifacts (Linux)
         if: runner.os == 'Linux'

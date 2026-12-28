@@ -99,10 +99,16 @@ bool isScript(const QString& path)
     return list.contains(QFileInfo(path).suffix().toLower());
 }
 
-// FreeSpace voice folders say which treatment belongs in them
-Treatment suggestTreatment(const QString& path)
+// FreeSpace voice folders say what belongs in them
+QString suggestFolder(const QString& path)
 {
     const QString folder = QFileInfo(path).absoluteDir().dirName().toLower();
+    return Project::voiceFolders().contains(folder) ? folder : QString();
+}
+
+Treatment suggestTreatment(const QString& path)
+{
+    const QString folder = suggestFolder(path);
     const bool standard = folder == "briefing" || folder == "debriefing" || folder == "command_briefings";
     return standard ? Treatment::Standard : Treatment::Radio;
 }
@@ -191,6 +197,7 @@ void MainWindow::addAudioFiles(const QStringList& paths)
         line.fileName = QFileInfo(path).completeBaseName();
         line.audioPath = QDir::cleanPath(QFileInfo(path).absoluteFilePath());
         line.treatment = suggestTreatment(path);
+        line.folder = suggestFolder(path);
         lines.push_back(line);
     }
     if (lines.empty())
@@ -426,9 +433,17 @@ void MainWindow::setupTable()
     header->resizeSection(LineListModel::Speaker, 130);
     header->resizeSection(LineListModel::Species, 90);
     header->resizeSection(LineListModel::TreatmentColumn, 90);
+    header->resizeSection(LineListModel::Folder, 140);
     header->resizeSection(LineListModel::Audio, 200);
     header->resizeSection(LineListModel::Status, 150);
     ui->lineTable->verticalHeader()->setDefaultSectionSize(ui->lineTable->fontMetrics().height() + 10);
+
+    m_folderMenu = new QMenu(tr("Voice &Folder"), this);
+    for (const QString& folder : QStringList{ QString() } + Project::voiceFolders())
+        connect(m_folderMenu->addAction(folder.isEmpty() ? tr("None") : folder), &QAction::triggered, this,
+            [this, folder] { m_model->setFolder(selectedRows(), folder); });
+    ui->menuLines->insertMenu(ui->actionStandard, m_folderMenu);
+    ui->menuLines->insertAction(m_folderMenu->menuAction(), ui->actionStandard);
 }
 
 void MainWindow::setupConnections()
@@ -571,6 +586,9 @@ void MainWindow::updateActions()
             return status == LineStatus::TextChanged || status == LineStatus::SpeechChanged;
         }));
     ui->actionStandard->setEnabled(selected > 0);
+    const bool subfolders = m_project.exportSettings.subfolders;
+    m_folderMenu->setEnabled(selected > 0 && subfolders);
+    ui->lineTable->setColumnHidden(LineListModel::Folder, !subfolders);
     ui->actionRemove->setEnabled(selected > 0);
     ui->actionReroll->setEnabled(std::any_of(rows.begin(), rows.end(), [this](int row) {
         const Line& line = m_project.lines[size_t(row)];
@@ -799,6 +817,7 @@ void MainWindow::onTableMenu(const QPoint& position)
     menu.addAction(ui->actionKeepAudio);
     menu.addAction(ui->actionRadio);
     menu.addAction(ui->actionStandard);
+    menu.addMenu(m_folderMenu);
     menu.addAction(ui->actionReroll);
     menu.addSeparator();
     menu.addAction(ui->actionExportSelected);

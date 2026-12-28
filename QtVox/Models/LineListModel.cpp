@@ -53,6 +53,17 @@ void LineListModel::removeRows(QList<int> rows)
     emit edited();
 }
 
+void LineListModel::setFolder(const QList<int>& rows, const QString& folder)
+{
+    for (const int row : rows) {
+        Line& line = m_project->lines[size_t(row)];
+        if (line.folder == folder)
+            continue;
+        line.folder = folder;
+        lineEdited(row);
+    }
+}
+
 void LineListModel::setTreatment(const QList<int>& rows, Treatment treatment)
 {
     for (const int row : rows) {
@@ -129,6 +140,7 @@ void LineListModel::importRows(const QList<ImportRow>& rows)
             line.speaker = row.speaker;
             line.species = row.species;
             line.treatment = row.treatment;
+            line.folder = ScriptImport::voiceFolder(row.section);
             added.push_back(line);
         } else if (row.action == ImportRow::Action::UpdateText) {
             const int index = existing.value(row.fileName.toLower());
@@ -139,6 +151,8 @@ void LineListModel::importRows(const QList<ImportRow>& rows)
             line.text = row.text;
             if (line.speaker.isEmpty())
                 line.speaker = row.speaker;
+            if (line.folder.isEmpty())
+                line.folder = ScriptImport::voiceFolder(row.section);
             lineEdited(index);
         }
     }
@@ -221,6 +235,8 @@ QVariant LineListModel::data(const QModelIndex& index, int role) const
     if (role == ChoicesRole) {
         if (index.column() == TreatmentColumn)
             return QStringList{ treatmentName(Treatment::Radio), treatmentName(Treatment::Standard) };
+        if (index.column() == Folder)
+            return QStringList{ QString() } + Project::voiceFolders();
         if (index.column() == Species) {
             return m_project->sounds.speciesNames();
         }
@@ -267,6 +283,8 @@ QVariant LineListModel::data(const QModelIndex& index, int role) const
         return line.species;
     case TreatmentColumn:
         return treatmentName(line.treatment);
+    case Folder:
+        return line.folder;
     case Audio:
         return QFileInfo(line.audioPath).fileName();
     case Status:
@@ -296,6 +314,7 @@ QVariant LineListModel::headerData(int section, Qt::Orientation orientation, int
     case Speaker: return tr("Speaker");
     case Species: return tr("Species");
     case TreatmentColumn: return tr("Treatment");
+    case Folder: return tr("Folder");
     case Audio: return tr("Audio");
     case Status: return tr("Status");
     }
@@ -305,7 +324,7 @@ QVariant LineListModel::headerData(int section, Qt::Orientation orientation, int
 Qt::ItemFlags LineListModel::flags(const QModelIndex& index) const
 {
     Qt::ItemFlags flags = QAbstractTableModel::flags(index);
-    if (index.isValid() && index.column() <= TreatmentColumn)
+    if (index.isValid() && index.column() <= Folder)
         flags |= Qt::ItemIsEditable;
     return flags;
 }
@@ -347,6 +366,11 @@ bool LineListModel::setData(const QModelIndex& index, const QVariant& value, int
         line.treatment = treatment;
         break;
     }
+    case Folder:
+        if (text == line.folder || (!text.isEmpty() && !Project::voiceFolders().contains(text)))
+            return false;
+        line.folder = text;
+        break;
     default:
         return false;
     }

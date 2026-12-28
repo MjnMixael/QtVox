@@ -44,6 +44,9 @@ void check(QList<ImportRow>& rows, const Project& project);
 
 QString sectionName(ScriptLine::Section section);
 
+// The voice folder for lines from a section
+QString voiceFolder(ScriptLine::Section section);
+
 struct Matches {
     QList<QPair<int, QString>> audio;   // Row and file
     QStringList unusedFiles;            // No line has the name

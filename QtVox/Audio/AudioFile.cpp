@@ -240,30 +240,30 @@ bool AudioFile::load(const QString& path, AudioBuffer& buffer, QString* error)
 }
 
 // Windowed sinc, so 11 kHz snippets come up clean and 48 kHz comes down without aliasing
-AudioBuffer AudioFile::resample(const AudioBuffer& in, int rate)
+AudioBuffer AudioFile::resample(const AudioBuffer& in, int rate, int newRate)
 {
-    if (rate == SampleRate || in.empty())
+    if (rate == newRate || in.empty())
         return in;
 
-    const double step = double(rate) / SampleRate;
+    const double step = double(rate) / newRate;
     const double cutoff = std::min(1.0, 1.0 / step);
     const double reach = 24.0 / cutoff;
     const int span = int(std::floor(reach)) + 1;
 
     // Output samples fall at only a few different places between input samples, so the
     // filter for each is worked out once
-    const int common = std::gcd(rate, SampleRate);
-    std::vector<std::vector<double>> filters(size_t(SampleRate / common));
+    const int common = std::gcd(rate, newRate);
+    std::vector<std::vector<double>> filters(size_t(newRate / common));
 
     AudioBuffer out(size_t(std::ceil(double(in.size()) / step)));
     for (size_t i = 0; i < out.size(); ++i) {
         const qint64 position = qint64(i) * rate;
-        const qint64 whole = position / SampleRate;
-        const int part = int(position % SampleRate);
+        const qint64 whole = position / newRate;
+        const int part = int(position % newRate);
         std::vector<double>& filter = filters[size_t(part / common)];
         if (filter.empty()) {
             for (int k = -span; k <= span; ++k) {
-                const double t = double(k) - double(part) / SampleRate;
+                const double t = double(k) - double(part) / newRate;
                 const double x = Pi * t * cutoff;
                 const double sinc = std::abs(x) < 1e-9 ? 1.0 : std::sin(x) / x;
                 filter.push_back(std::abs(t) > reach ? 0.0 : cutoff * sinc * (0.5 + 0.5 * std::cos(Pi * t / reach)));
@@ -279,11 +279,12 @@ AudioBuffer AudioFile::resample(const AudioBuffer& in, int rate)
     return out;
 }
 
-bool AudioFile::saveOgg(const QString& path, const AudioBuffer& buffer, float quality, QString* error)
+bool AudioFile::saveOgg(const QString& path, const AudioBuffer& input, float quality, QString* error, int rate)
 {
+    const AudioBuffer buffer = resample(input, SampleRate, rate);
     vorbis_info info;
     vorbis_info_init(&info);
-    if (vorbis_encode_init_vbr(&info, 1, SampleRate, quality) != 0) {
+    if (vorbis_encode_init_vbr(&info, 1, rate, quality) != 0) {
         vorbis_info_clear(&info);
         return fail(error, tr("The OGG encoder does not accept quality %1.").arg(quality));
     }
@@ -342,8 +343,9 @@ bool AudioFile::saveOgg(const QString& path, const AudioBuffer& buffer, float qu
     return writeFile(path, out, error);
 }
 
-QByteArray AudioFile::toWav(const AudioBuffer& buffer)
+QByteArray AudioFile::toWav(const AudioBuffer& input, int rate)
 {
+    const AudioBuffer buffer = resample(input, SampleRate, rate);
     const quint32 bytes = quint32(buffer.size() * 2);
     QByteArray out;
     out.reserve(qsizetype(bytes) + 44);
@@ -352,7 +354,7 @@ QByteArray AudioFile::toWav(const AudioBuffer& buffer)
     stream.writeRawData("RIFF", 4);
     stream << quint32(36 + bytes);
     stream.writeRawData("WAVEfmt ", 8);
-    stream << quint32(16) << quint16(1) << quint16(1) << quint32(SampleRate) << quint32(SampleRate * 2)
+    stream << quint32(16) << quint16(1) << quint16(1) << quint32(rate) << quint32(rate * 2)
            << quint16(2) << quint16(16);
     stream.writeRawData("data", 4);
     stream << bytes;
@@ -361,7 +363,7 @@ QByteArray AudioFile::toWav(const AudioBuffer& buffer)
     return out;
 }
 
-bool AudioFile::saveWav(const QString& path, const AudioBuffer& buffer, QString* error)
+bool AudioFile::saveWav(const QString& path, const AudioBuffer& buffer, QString* error, int rate)
 {
-    return writeFile(path, toWav(buffer), error);
+    return writeFile(path, toWav(buffer, rate), error);
 }

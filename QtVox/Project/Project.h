@@ -19,6 +19,7 @@ struct Line {
     QString speaker;
     QString species = "Terran";
     Treatment treatment = Treatment::Radio;
+    QString folder;         // One of Project::voiceFolders(), or empty
     QString audioPath;      // Absolute; empty until there is audio
     // The alien track, for species that have one
     std::vector<SnippetPlacement> snippets;
@@ -42,6 +43,8 @@ struct ExportSettings {
     QString folder;         // Absolute; empty until chosen
     Format format = Format::Ogg;
     int quality = 10;       // OGG only, 0 to 10
+    int sampleRate = 44100;
+    bool subfolders = false;    // Each line in its voice folder
 };
 
 // The lines of a job and how they are exported. Saved as JSON with relative paths.
@@ -62,6 +65,9 @@ public:
     static quint64 nextLineId();
 
     QString outputPath(const Line& line) const;
+    // The folders the game looks for voices in, inside data/voice
+    static const QStringList& voiceFolders();
+    static const QList<int>& sampleRates();
 
     // Changes whenever exporting the line again would give a different file
     QString exportKeyFor(const Line& line) const;
