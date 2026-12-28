@@ -3,16 +3,16 @@
 
 #include <QHeaderView>
 
-#include "Project/Project.h"
 #include "Widgets/VoiceSettingsWidget.h"
 
-SpeechSettingsDialog::SpeechSettingsDialog(const SpeechSettings& settings, QWidget* parent)
+SpeechSettingsDialog::SpeechSettingsDialog(const SpeechSettings& settings, const QStringList& speciesNames,
+    QWidget* parent)
     : QDialog(parent)
     , ui(new Ui::SpeechSettingsDialog)
     , m_settings(settings)
 {
     ui->setupUi(this);
-    for (const QString& species : Project::speciesNames()) {
+    for (const QString& species : speciesNames) {
         auto* voice = new VoiceSettingsWidget(ui->speciesTabs);
         voice->setSettings(settings.voices.value(species));
         connect(voice, &VoiceSettingsWidget::auditionRequested, this, &SpeechSettingsDialog::auditionRequested);

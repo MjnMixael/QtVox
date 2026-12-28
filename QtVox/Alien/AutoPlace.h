@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QJsonObject>
 #include <QString>
 
 #include <random>
@@ -28,6 +29,9 @@ struct PlacementSettings {
     double shortestBreak = -0.2;// Between snippets; negative overlaps them
     double longestBreak = 0.1;
     double alienGainDb = 0.0;   // Balance, on top of the species preset
+
+    QJsonObject toJson() const;
+    static PlacementSettings fromJson(const QJsonObject& json);
 
     bool operator==(const PlacementSettings& other) const
     {

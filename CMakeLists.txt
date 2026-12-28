@@ -100,6 +100,10 @@ qt_add_library(QtVoxCore STATIC
     QtVox/Speech/VoiceLibrary.cpp
     QtVox/Speech/VoiceLibrary.h
     QtVox/Dependencies/piper/piper.h
+    QtVox/Project/SoundBundle.cpp
+    QtVox/Project/SoundBundle.h
+    QtVox/Project/SoundSetup.cpp
+    QtVox/Project/SoundSetup.h
     QtVox/Script/ScriptFile.cpp
     QtVox/Script/ScriptFile.h
     QtVox/Script/ScriptImport.cpp
@@ -142,13 +146,16 @@ qt_add_library(QtVoxGui STATIC
     QtVox/Models/LineListModel.cpp
     QtVox/Widgets/ChoiceDelegate.cpp
     QtVox/Widgets/SnippetEditor.cpp
+    QtVox/Widgets/StageEditor.cpp
     QtVox/Widgets/TimelineView.cpp
     QtVox/Widgets/VoiceSettingsWidget.cpp
     QtVox/Widgets/WaveformView.cpp
     QtVox/Windows/ImportDialog.cpp
     QtVox/Windows/MainWindow.cpp
     QtVox/Windows/OptionsDialog.cpp
+    QtVox/Windows/PresetsDialog.cpp
     QtVox/Windows/ProjectSettingsDialog.cpp
+    QtVox/Windows/SpeciesDialog.cpp
     QtVox/Windows/SpeechSettingsDialog.cpp
     QtVox/Windows/SpokenTextDialog.cpp
     QtVox/Windows/VoicesDialog.cpp
@@ -157,13 +164,16 @@ qt_add_library(QtVoxGui STATIC
     QtVox/Models/LineListModel.h
     QtVox/Widgets/ChoiceDelegate.h
     QtVox/Widgets/SnippetEditor.h
+    QtVox/Widgets/StageEditor.h
     QtVox/Widgets/TimelineView.h
     QtVox/Widgets/VoiceSettingsWidget.h
     QtVox/Widgets/WaveformView.h
     QtVox/Windows/ImportDialog.h
     QtVox/Windows/MainWindow.h
     QtVox/Windows/OptionsDialog.h
+    QtVox/Windows/PresetsDialog.h
     QtVox/Windows/ProjectSettingsDialog.h
+    QtVox/Windows/SpeciesDialog.h
     QtVox/Windows/SpeechSettingsDialog.h
     QtVox/Windows/SpokenTextDialog.h
     QtVox/Windows/VoicesDialog.h
@@ -172,7 +182,10 @@ qt_add_library(QtVoxGui STATIC
     QtVox/Forms/MainWindow.ui
     QtVox/Forms/OptionsDialog.ui
     QtVox/Forms/ProjectSettingsDialog.ui
+    QtVox/Forms/PresetsDialog.ui
     QtVox/Forms/SnippetEditor.ui
+    QtVox/Forms/SpeciesDialog.ui
+    QtVox/Forms/StageEditor.ui
     QtVox/Forms/SpeechSettingsDialog.ui
     QtVox/Forms/SpokenTextDialog.ui
     QtVox/Forms/VoiceSettingsWidget.ui

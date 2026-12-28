@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <deque>
 
 namespace {
 
@@ -120,6 +121,47 @@ void Dsp::applyRingModulation(AudioBuffer& buffer, double frequency, double ampl
     const double step = 2.0 * Pi * frequency / SampleRate;
     for (size_t i = 0; i < buffer.size(); ++i)
         buffer[i] = float(double(buffer[i]) * amplitude * std::sin(step * double(i)));
+}
+
+void Dsp::applyLimiter(AudioBuffer& buffer, double ceilingDb, double releaseMs)
+{
+    constexpr size_t LookAhead = SampleRate * 5 / 1000;
+    const double ceiling = fromDb(ceilingDb);
+    const double recovery = 1.0 - std::exp(-1000.0 / (std::max(1.0, releaseMs) * SampleRate));
+    const size_t size = buffer.size();
+    const auto needed = [&buffer, ceiling](size_t i) {
+        const double level = std::abs(double(buffer[i]));
+        return level > ceiling ? ceiling / level : 1.0;
+    };
+
+    // held[i] is the least gain any sample in the next stretch needs, and averaging over the
+    // stretch before a sample ramps to it. Every value averaged is at or under what that
+    // sample needs, so nothing gets over the ceiling. Index i stands for i - LookAhead.
+    std::vector<double> held(size + LookAhead);
+    std::deque<size_t> lowest;      // Samples that could be the least, in rising order of gain
+    double gain = 1.0;
+    for (size_t i = 0; i < held.size(); ++i) {
+        if (i < size) {
+            while (!lowest.empty() && needed(lowest.back()) >= needed(i))
+                lowest.pop_back();
+            lowest.push_back(i);
+        }
+        while (!lowest.empty() && lowest.front() + LookAhead < i)
+            lowest.pop_front();
+        const double least = lowest.empty() ? 1.0 : needed(lowest.front());
+        gain = std::min(least, gain + (1.0 - gain) * recovery);
+        held[i] = gain;
+    }
+    double sum = 0;
+    for (size_t i = 0; i < LookAhead; ++i)
+        sum += held[i];
+    for (size_t i = 0; i < size; ++i) {
+        sum += held[i + LookAhead];
+        const double limited = double(buffer[i]) * sum / double(LookAhead + 1);
+        sum -= held[i];
+        // Only rounding is left to catch
+        buffer[i] = float(std::clamp(limited, -ceiling, ceiling));
+    }
 }
 
 void Dsp::trimSilence(AudioBuffer& buffer, double thresholdDb)

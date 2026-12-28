@@ -189,6 +189,9 @@
     <property name="title">
      <string>&amp;Tools</string>
     </property>
+    <addaction name="actionSpecies"/>
+    <addaction name="actionPresets"/>
+    <addaction name="separator"/>
     <addaction name="actionSpeechSettings"/>
     <addaction name="actionVoices"/>
     <addaction name="separator"/>
@@ -295,6 +298,22 @@
    </property>
    <property name="shortcut">
     <string>Ctrl+T</string>
+   </property>
+  </action>
+  <action name="actionSpecies">
+   <property name="text">
+    <string>S&amp;pecies...</string>
+   </property>
+   <property name="toolTip">
+    <string>Presets, snippets, and timing for each species</string>
+   </property>
+  </action>
+  <action name="actionPresets">
+   <property name="text">
+    <string>P&amp;resets...</string>
+   </property>
+   <property name="toolTip">
+    <string>The effects a line goes through</string>
    </property>
   </action>
   <action name="actionSpeechSettings">

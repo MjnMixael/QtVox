@@ -7,11 +7,8 @@
 #include <optional>
 #include <vector>
 
-#include "Alien/AutoPlace.h"
-#include "Audio/Preset.h"
+#include "Project/SoundSetup.h"
 #include "Speech/SpeechSettings.h"
-
-enum class Treatment { Radio, Standard };
 
 struct Line {
     // Identifies the line while the app runs; not saved
@@ -47,39 +44,21 @@ struct ExportSettings {
     int quality = 10;       // OGG only, 0 to 10
 };
 
-struct SpeciesTreatment {
-    Preset mix;         // The whole line, for species without an alien track
-    Preset voice;
-    Preset snippets;
-};
-
-struct SpeciesProfile {
-    QString name;
-    SpeciesTreatment radio;
-    SpeciesTreatment standard;
-    QString snippetFolder;  // Empty for species without an alien track
-
-    bool hasAlienTrack() const { return !snippetFolder.isEmpty(); }
-    const SpeciesTreatment& treatment(Treatment t) const { return t == Treatment::Radio ? radio : standard; }
-};
-
 // The lines of a job and how they are exported. Saved as JSON with relative paths.
 class Project
 {
 public:
     std::vector<Line> lines;
     ExportSettings exportSettings;
-    PlacementSettings placement;
+    SoundSetup sounds;
     SpeechSettings speech;
 
     // Leaves the project untouched on failure
     bool load(const QString& path, QString* error = nullptr);
     bool save(const QString& path, QString* error = nullptr) const;
 
-    static const QList<SpeciesProfile>& profiles();
-    static QStringList speciesNames();
-    // nullptr if the species is unknown
-    static const SpeciesProfile* profileFor(const Line& line);
+    LineSound soundFor(const Line& line) const { return sounds.sound(line.species, line.treatment); }
+    bool hasAlienTrack(const Line& line) const;
     static quint64 nextLineId();
 
     QString outputPath(const Line& line) const;
@@ -87,7 +66,7 @@ public:
     // Changes whenever exporting the line again would give a different file
     QString exportKeyFor(const Line& line) const;
     static QString exportKey(const Line& line, const QString& audioStamp, const ExportSettings& settings,
-        const PlacementSettings& placement);
+        const LineSound& sound);
     // Changes when the file does; empty if it is missing
     static QString audioStamp(const QString& path);
 

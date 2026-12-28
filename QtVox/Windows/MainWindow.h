@@ -93,6 +93,9 @@ private:
     void onGenerate();
     void onSpokenText();
     void onSpeechSettings();
+    void onSpecies();
+    void onPresets();
+    void soundsChanged(const SoundSetup& sounds);
     void onSpeechDone();
     // Nothing long is running
     bool isIdle() const;
@@ -150,6 +153,7 @@ private:
     int m_previewRequest = 0;
     bool m_previewQueued = false;
     Preview m_preview;
+    int m_soundRevision = 0;        // Counts changes to species and presets
     QString m_previewSource;
     QString m_previewVoice;         // previewSource() without the track
     bool m_playWhenReady = false;

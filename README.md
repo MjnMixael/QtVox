@@ -15,7 +15,7 @@
 
 QtVox is a Qt-based tool for making FreeSpace Open voice files. It takes recorded or generated lines, applies in-mission radio or standard processing, adds alien speech under a translated line, and exports game-ready audio in batches.
 
-**QtVox is in early development.** It can process Terran and Vasudan recordings. It can also speak lines from their text. Custom presets are on the way. See [PLAN.md](PLAN.md) for the design and progress.
+**QtVox is in early development.** It can process Terran and Vasudan recordings. It can also speak lines from their text, and every effect, species, and snippet pack can be changed. See [PLAN.md](PLAN.md) for the design and progress.
 
 ## Features
 
@@ -29,13 +29,25 @@ QtVox is a Qt-based tool for making FreeSpace Open voice files. It takes recorde
 - Preview with a waveform, and comparison with the original recording
 - Batch export to OGG or WAV; one bad line does not stop the rest
 - Reads WAV, OGG, MP3, and FLAC. Source audio is never changed
-
-## Planned Features
-
-- Configurable effects and beeps
 - Offline text-to-speech with [Piper](https://github.com/OHF-Voice/piper1-gpl): download voices in Tools > Voices, pick one per species, and generate a whole script at once
-- Shareable presets, species, and snippet packs for other mods
-- Cross-platform (Windows/Linux)
+- Every effect and beep can be changed in Tools > Presets, with a preview on a real line and an optional limiter
+- Add species with their own presets, snippet packs, and timing in Tools > Species
+- Share a species or preset as one file, with its beeps and snippets inside
+
+### Snippet packs
+
+A snippet pack is a folder of short audio files. Add one to a species in Tools > Species. A `pack.json` file in the folder is optional:
+
+```json
+{
+    "name": "My Aliens",
+    "author": "Me",
+    "snippets": {
+        "a-long-one": { "autoFill": false },
+        "a-loud-one": { "gainDb": -3 }
+    }
+}
+```
 
 ## Building
 

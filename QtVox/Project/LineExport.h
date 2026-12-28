@@ -10,7 +10,7 @@ struct ExportJob {
     Line line;
     QString outputPath;
     ExportSettings settings;
-    PlacementSettings placement;
+    LineSound sound;
 };
 
 struct ExportResult {

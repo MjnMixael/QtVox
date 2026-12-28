@@ -72,7 +72,7 @@ QVariant ImportModel::data(const QModelIndex& index, int role) const
         return willImport(row) ? Qt::Checked : Qt::Unchecked;
     if (role == LineListModel::ChoicesRole) {
         if (index.column() == Species)
-            return Project::speciesNames();
+            return m_project.sounds.speciesNames();
         if (index.column() == TreatmentColumn)
             return QStringList{ LineListModel::treatmentName(Treatment::Radio),
                 LineListModel::treatmentName(Treatment::Standard) };

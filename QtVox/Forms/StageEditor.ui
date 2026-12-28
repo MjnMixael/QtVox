@@ -1,0 +1,591 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>StageEditor</class>
+ <widget class="QWidget" name="StageEditor">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>460</width>
+    <height>260</height>
+   </rect>
+  </property>
+  <layout class="QVBoxLayout" name="stageLayout">
+   <property name="leftMargin">
+    <number>0</number>
+   </property>
+   <property name="topMargin">
+    <number>0</number>
+   </property>
+   <property name="rightMargin">
+    <number>0</number>
+   </property>
+   <property name="bottomMargin">
+    <number>0</number>
+   </property>
+   <item>
+    <widget class="QStackedWidget" name="pages">
+     <widget class="QWidget" name="emptyPage">
+      <layout class="QVBoxLayout" name="emptyLayout">
+       <item>
+        <widget class="QLabel" name="emptyLabel">
+         <property name="text">
+          <string>Select a stage to see its settings.</string>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <spacer name="emptySpacer">
+         <property name="orientation">
+          <enum>Qt::Vertical</enum>
+         </property>
+         <property name="sizeHint" stdset="0">
+          <size>
+           <width>20</width>
+           <height>0</height>
+          </size>
+         </property>
+        </spacer>
+       </item>
+      </layout>
+     </widget>
+     <widget class="QWidget" name="eqPage">
+      <layout class="QVBoxLayout" name="eqLayout">
+       <item>
+        <widget class="QTableWidget" name="bandTable">
+         <property name="selectionBehavior">
+          <enum>QAbstractItemView::SelectRows</enum>
+         </property>
+         <property name="selectionMode">
+          <enum>QAbstractItemView::SingleSelection</enum>
+         </property>
+         <property name="toolTip">
+          <string>Width is octaves for a peak, slope for a shelf, and Q for a pass. Passes have no gain.</string>
+         </property>
+         <column>
+          <property name="text">
+           <string>Type</string>
+          </property>
+         </column>
+         <column>
+          <property name="text">
+           <string>Frequency (Hz)</string>
+          </property>
+         </column>
+         <column>
+          <property name="text">
+           <string>Gain (dB)</string>
+          </property>
+         </column>
+         <column>
+          <property name="text">
+           <string>Width</string>
+          </property>
+         </column>
+        </widget>
+       </item>
+       <item>
+        <layout class="QHBoxLayout" name="bandButtons">
+         <item>
+          <widget class="QPushButton" name="addBandButton">
+           <property name="text">
+            <string>Add &amp;Band</string>
+           </property>
+           <property name="autoDefault">
+            <bool>false</bool>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QPushButton" name="removeBandButton">
+           <property name="text">
+            <string>Remove Band</string>
+           </property>
+           <property name="autoDefault">
+            <bool>false</bool>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <spacer name="bandSpacer">
+           <property name="orientation">
+            <enum>Qt::Horizontal</enum>
+           </property>
+           <property name="sizeHint" stdset="0">
+            <size>
+             <width>20</width>
+             <height>20</height>
+            </size>
+           </property>
+          </spacer>
+         </item>
+        </layout>
+       </item>
+      </layout>
+     </widget>
+     <widget class="QWidget" name="curvePage">
+      <layout class="QVBoxLayout" name="curveLayout">
+       <item>
+        <widget class="QLabel" name="curveLabel">
+         <property name="text">
+          <string>Each level on the left comes out at the level on the right.</string>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QTableWidget" name="pointTable">
+         <property name="selectionBehavior">
+          <enum>QAbstractItemView::SelectRows</enum>
+         </property>
+         <property name="selectionMode">
+          <enum>QAbstractItemView::SingleSelection</enum>
+         </property>
+         <column>
+          <property name="text">
+           <string>In (dB)</string>
+          </property>
+         </column>
+         <column>
+          <property name="text">
+           <string>Out (dB)</string>
+          </property>
+         </column>
+        </widget>
+       </item>
+       <item>
+        <layout class="QHBoxLayout" name="pointButtons">
+         <item>
+          <widget class="QPushButton" name="addPointButton">
+           <property name="text">
+            <string>Add &amp;Point</string>
+           </property>
+           <property name="autoDefault">
+            <bool>false</bool>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QPushButton" name="removePointButton">
+           <property name="text">
+            <string>Remove Point</string>
+           </property>
+           <property name="autoDefault">
+            <bool>false</bool>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <spacer name="pointSpacer">
+           <property name="orientation">
+            <enum>Qt::Horizontal</enum>
+           </property>
+           <property name="sizeHint" stdset="0">
+            <size>
+             <width>20</width>
+             <height>20</height>
+            </size>
+           </property>
+          </spacer>
+         </item>
+        </layout>
+       </item>
+      </layout>
+     </widget>
+     <widget class="QWidget" name="gainPage">
+      <layout class="QFormLayout" name="gainForm">
+       <item row="0" column="0">
+        <widget class="QLabel" name="gainSpinLabel">
+         <property name="text">
+          <string>&amp;Volume:</string>
+         </property>
+         <property name="buddy">
+          <cstring>gainSpin</cstring>
+         </property>
+        </widget>
+       </item>
+       <item row="0" column="1">
+        <widget class="QDoubleSpinBox" name="gainSpin">
+         <property name="toolTip">
+          <string>Turns the audio up or down</string>
+         </property>
+         <property name="suffix">
+          <string> dB</string>
+         </property>
+         <property name="minimum">
+          <double>-60</double>
+         </property>
+         <property name="maximum">
+          <double>60</double>
+         </property>
+         <property name="singleStep">
+          <double>0.5</double>
+         </property>
+        </widget>
+       </item>
+      </layout>
+     </widget>
+     <widget class="QWidget" name="ringPage">
+      <layout class="QFormLayout" name="ringForm">
+       <item row="0" column="0">
+        <widget class="QLabel" name="ringFrequencySpinLabel">
+         <property name="text">
+          <string>&amp;Frequency:</string>
+         </property>
+         <property name="buddy">
+          <cstring>ringFrequencySpin</cstring>
+         </property>
+        </widget>
+       </item>
+       <item row="0" column="1">
+        <widget class="QDoubleSpinBox" name="ringFrequencySpin">
+         <property name="toolTip">
+          <string>Higher sounds more metallic</string>
+         </property>
+         <property name="suffix">
+          <string> Hz</string>
+         </property>
+         <property name="minimum">
+          <double>1</double>
+         </property>
+         <property name="maximum">
+          <double>20000</double>
+         </property>
+         <property name="singleStep">
+          <double>5</double>
+         </property>
+        </widget>
+       </item>
+       <item row="1" column="0">
+        <widget class="QLabel" name="ringAmountSpinLabel">
+         <property name="text">
+          <string>&amp;Amount:</string>
+         </property>
+         <property name="buddy">
+          <cstring>ringAmountSpin</cstring>
+         </property>
+        </widget>
+       </item>
+       <item row="1" column="1">
+        <widget class="QDoubleSpinBox" name="ringAmountSpin">
+         <property name="toolTip">
+          <string>Level of the wave the voice is multiplied by</string>
+         </property>
+         <property name="suffix">
+          <string>
+          </string>
+         </property>
+         <property name="minimum">
+          <double>0</double>
+         </property>
+         <property name="maximum">
+          <double>10</double>
+         </property>
+         <property name="singleStep">
+          <double>0.05</double>
+         </property>
+        </widget>
+       </item>
+      </layout>
+     </widget>
+     <widget class="QWidget" name="trimPage">
+      <layout class="QFormLayout" name="trimForm">
+       <item row="0" column="0">
+        <widget class="QLabel" name="trimSpinLabel">
+         <property name="text">
+          <string>&amp;Threshold:</string>
+         </property>
+         <property name="buddy">
+          <cstring>trimSpin</cstring>
+         </property>
+        </widget>
+       </item>
+       <item row="0" column="1">
+        <widget class="QDoubleSpinBox" name="trimSpin">
+         <property name="toolTip">
+          <string>Anything quieter at either end is cut</string>
+         </property>
+         <property name="suffix">
+          <string> dB</string>
+         </property>
+         <property name="minimum">
+          <double>-120</double>
+         </property>
+         <property name="maximum">
+          <double>0</double>
+         </property>
+         <property name="singleStep">
+          <double>1</double>
+         </property>
+        </widget>
+       </item>
+      </layout>
+     </widget>
+     <widget class="QWidget" name="normalizePage">
+      <layout class="QFormLayout" name="normalizeForm">
+       <item row="0" column="0">
+        <widget class="QLabel" name="normalizeSpinLabel">
+         <property name="text">
+          <string>&amp;Loudness:</string>
+         </property>
+         <property name="buddy">
+          <cstring>normalizeSpin</cstring>
+         </property>
+        </widget>
+       </item>
+       <item row="0" column="1">
+        <widget class="QDoubleSpinBox" name="normalizeSpin">
+         <property name="toolTip">
+          <string>The amount set in the ReplayGain step of an Audacity macro. BtA uses 15 for Radio and 5 for Standard.</string>
+         </property>
+         <property name="suffix">
+          <string> dB</string>
+         </property>
+         <property name="minimum">
+          <double>-60</double>
+         </property>
+         <property name="maximum">
+          <double>60</double>
+         </property>
+         <property name="singleStep">
+          <double>0.5</double>
+         </property>
+        </widget>
+       </item>
+      </layout>
+     </widget>
+     <widget class="QWidget" name="limiterPage">
+      <layout class="QFormLayout" name="limiterForm">
+       <item row="0" column="0">
+        <widget class="QLabel" name="ceilingSpinLabel">
+         <property name="text">
+          <string>&amp;Ceiling:</string>
+         </property>
+         <property name="buddy">
+          <cstring>ceilingSpin</cstring>
+         </property>
+        </widget>
+       </item>
+       <item row="0" column="1">
+        <widget class="QDoubleSpinBox" name="ceilingSpin">
+         <property name="toolTip">
+          <string>No sample goes over this</string>
+         </property>
+         <property name="suffix">
+          <string> dB</string>
+         </property>
+         <property name="minimum">
+          <double>-40</double>
+         </property>
+         <property name="maximum">
+          <double>0</double>
+         </property>
+         <property name="singleStep">
+          <double>0.5</double>
+         </property>
+        </widget>
+       </item>
+       <item row="1" column="0">
+        <widget class="QLabel" name="releaseSpinLabel">
+         <property name="text">
+          <string>&amp;Release:</string>
+         </property>
+         <property name="buddy">
+          <cstring>releaseSpin</cstring>
+         </property>
+        </widget>
+       </item>
+       <item row="1" column="1">
+        <widget class="QDoubleSpinBox" name="releaseSpin">
+         <property name="toolTip">
+          <string>How quickly the volume comes back after a peak</string>
+         </property>
+         <property name="suffix">
+          <string> ms</string>
+         </property>
+         <property name="minimum">
+          <double>1</double>
+         </property>
+         <property name="maximum">
+          <double>5000</double>
+         </property>
+         <property name="singleStep">
+          <double>10</double>
+         </property>
+        </widget>
+       </item>
+      </layout>
+     </widget>
+     <widget class="QWidget" name="backgroundPage">
+      <layout class="QFormLayout" name="backgroundForm">
+       <item row="0" column="0">
+        <widget class="QLabel" name="backgroundComboLabel">
+         <property name="text">
+          <string>&amp;Sound:</string>
+         </property>
+         <property name="buddy">
+          <cstring>backgroundCombo</cstring>
+         </property>
+        </widget>
+       </item>
+       <item row="0" column="1">
+        <layout class="QHBoxLayout" name="backgroundRow">
+         <item>
+          <widget class="QComboBox" name="backgroundCombo">
+           <property name="sizePolicy">
+            <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+             <horstretch>1</horstretch>
+             <verstretch>0</verstretch>
+            </sizepolicy>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QPushButton" name="backgroundBrowse">
+           <property name="text">
+            <string>Choose File...</string>
+           </property>
+           <property name="autoDefault">
+            <bool>false</bool>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QDoubleSpinBox" name="backgroundGain">
+           <property name="toolTip">
+            <string>Volume</string>
+           </property>
+           <property name="suffix">
+            <string> dB</string>
+           </property>
+           <property name="minimum">
+            <double>-60</double>
+           </property>
+           <property name="maximum">
+            <double>60</double>
+           </property>
+           <property name="singleStep">
+            <double>0.5</double>
+           </property>
+          </widget>
+         </item>
+        </layout>
+       </item>
+      </layout>
+     </widget>
+     <widget class="QWidget" name="clipsPage">
+      <layout class="QFormLayout" name="clipsForm">
+       <item row="0" column="0">
+        <widget class="QLabel" name="introComboLabel">
+         <property name="text">
+          <string>&amp;Before:</string>
+         </property>
+         <property name="buddy">
+          <cstring>introCombo</cstring>
+         </property>
+        </widget>
+       </item>
+       <item row="0" column="1">
+        <layout class="QHBoxLayout" name="introRow">
+         <item>
+          <widget class="QComboBox" name="introCombo">
+           <property name="sizePolicy">
+            <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+             <horstretch>1</horstretch>
+             <verstretch>0</verstretch>
+            </sizepolicy>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QPushButton" name="introBrowse">
+           <property name="text">
+            <string>Choose File...</string>
+           </property>
+           <property name="autoDefault">
+            <bool>false</bool>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QDoubleSpinBox" name="introGain">
+           <property name="toolTip">
+            <string>Volume</string>
+           </property>
+           <property name="suffix">
+            <string> dB</string>
+           </property>
+           <property name="minimum">
+            <double>-60</double>
+           </property>
+           <property name="maximum">
+            <double>60</double>
+           </property>
+           <property name="singleStep">
+            <double>0.5</double>
+           </property>
+          </widget>
+         </item>
+        </layout>
+       </item>
+       <item row="1" column="0">
+        <widget class="QLabel" name="outroComboLabel">
+         <property name="text">
+          <string>&amp;After:</string>
+         </property>
+         <property name="buddy">
+          <cstring>outroCombo</cstring>
+         </property>
+        </widget>
+       </item>
+       <item row="1" column="1">
+        <layout class="QHBoxLayout" name="outroRow">
+         <item>
+          <widget class="QComboBox" name="outroCombo">
+           <property name="sizePolicy">
+            <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+             <horstretch>1</horstretch>
+             <verstretch>0</verstretch>
+            </sizepolicy>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QPushButton" name="outroBrowse">
+           <property name="text">
+            <string>Choose File...</string>
+           </property>
+           <property name="autoDefault">
+            <bool>false</bool>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QDoubleSpinBox" name="outroGain">
+           <property name="toolTip">
+            <string>Volume</string>
+           </property>
+           <property name="suffix">
+            <string> dB</string>
+           </property>
+           <property name="minimum">
+            <double>-60</double>
+           </property>
+           <property name="maximum">
+            <double>60</double>
+           </property>
+           <property name="singleStep">
+            <double>0.5</double>
+           </property>
+          </widget>
+         </item>
+        </layout>
+       </item>
+      </layout>
+     </widget>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

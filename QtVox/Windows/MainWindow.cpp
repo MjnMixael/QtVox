@@ -37,7 +37,9 @@
 #include "Widgets/SnippetEditor.h"
 #include "Windows/ImportDialog.h"
 #include "Windows/OptionsDialog.h"
+#include "Windows/PresetsDialog.h"
 #include "Windows/ProjectSettingsDialog.h"
+#include "Windows/SpeciesDialog.h"
 #include "Windows/SpeechSettingsDialog.h"
 #include "Windows/SpokenTextDialog.h"
 #include "Windows/VoicesDialog.h"
@@ -444,6 +446,8 @@ void MainWindow::setupConnections()
     connect(ui->actionGenerate, &QAction::triggered, this, &MainWindow::onGenerate);
     connect(ui->actionSpokenText, &QAction::triggered, this, &MainWindow::onSpokenText);
     connect(ui->actionSpeechSettings, &QAction::triggered, this, &MainWindow::onSpeechSettings);
+    connect(ui->actionSpecies, &QAction::triggered, this, &MainWindow::onSpecies);
+    connect(ui->actionPresets, &QAction::triggered, this, &MainWindow::onPresets);
     connect(ui->actionVoices, &QAction::triggered, this, [this] { VoicesDialog(this).exec(); });
     connect(ui->actionImport, &QAction::triggered, this, &MainWindow::onImport);
     connect(ui->actionMatch, &QAction::triggered, this, &MainWindow::onMatch);
@@ -570,8 +574,7 @@ void MainWindow::updateActions()
     ui->actionRemove->setEnabled(selected > 0);
     ui->actionReroll->setEnabled(std::any_of(rows.begin(), rows.end(), [this](int row) {
         const Line& line = m_project.lines[size_t(row)];
-        const SpeciesProfile* profile = Project::profileFor(line);
-        return profile && profile->hasAlienTrack() && !line.audioPath.isEmpty();
+        return m_project.hasAlienTrack(line) && !line.audioPath.isEmpty();
     }));
     ui->actionExportSelected->setEnabled(selected > 0 && idle);
     ui->actionExportAll->setEnabled(m_model->rowCount() > 0 && idle);
@@ -739,8 +742,7 @@ void MainWindow::onReroll()
     bool edited = false;
     for (const int row : selectedRows()) {
         const Line& line = m_project.lines[size_t(row)];
-        const SpeciesProfile* profile = Project::profileFor(line);
-        if (!profile || !profile->hasAlienTrack() || line.audioPath.isEmpty())
+        if (!m_project.hasAlienTrack(line) || line.audioPath.isEmpty())
             continue;
         rows.append(row);
         edited = edited || line.snippetsEdited;
@@ -758,12 +760,13 @@ void MainWindow::onReroll()
         const Line before = m_project.lines[size_t(row)];
         Line after = before;
         AudioBuffer original;
-        const auto pack = SnippetPack::get(Project::profileFor(before)->snippetFolder);
+        const LineSound sound = m_project.soundFor(before);
+        const auto pack = sound.packs.isEmpty() ? nullptr : SnippetPack::get(sound.packs, sound.snippetSettings);
         if (!pack || !AudioFile::load(before.audioPath, original)) {
             failed.append(before.fileName);
             continue;
         }
-        AlienTrack::rerollLine(after, original, *pack, m_project.placement);
+        AlienTrack::rerollLine(after, original, *pack, sound.placement);
         after.snippetsEdited = std::any_of(after.snippets.begin(), after.snippets.end(),
             [](const SnippetPlacement& p) { return p.locked; });
         editTrack(before, after, tr("Reroll Line"));
@@ -900,7 +903,7 @@ void MainWindow::onSpokenText()
 
 void MainWindow::onSpeechSettings()
 {
-    SpeechSettingsDialog dialog(m_project.speech, this);
+    SpeechSettingsDialog dialog(m_project.speech, m_project.sounds.speciesNames(), this);
     connect(&dialog, &SpeechSettingsDialog::auditionRequested, this, &MainWindow::audition);
     if (dialog.exec() == QDialog::Accepted) {
         m_project.speech = dialog.settings();
@@ -909,6 +912,52 @@ void MainWindow::onSpeechSettings()
         updateActions();
     }
     unloadPlayer();
+}
+
+void MainWindow::onSpecies()
+{
+    QSet<QString> inUse;
+    for (const Line& line : m_project.lines)
+        inUse.insert(line.species);
+    SpeciesDialog dialog(m_project.sounds, inUse,
+        m_projectPath.isEmpty() ? QString() : QFileInfo(m_projectPath).absolutePath(), this);
+    connect(&dialog, &SpeciesDialog::auditionRequested, this, &MainWindow::audition);
+    if (dialog.exec() == QDialog::Accepted) {
+        const QHash<QString, QString> renamed = dialog.renamed();
+        QMap<QString, VoiceSettings> voices;
+        for (auto it = m_project.speech.voices.begin(); it != m_project.speech.voices.end(); ++it)
+            voices.insert(renamed.value(it.key(), it.key()), it.value());
+        m_project.speech.voices = voices;
+        m_project.sounds = dialog.setup();
+        m_model->renameSpecies(renamed);
+        soundsChanged(dialog.setup());
+    }
+    unloadPlayer();
+}
+
+void MainWindow::onPresets()
+{
+    const QList<int> rows = selectedRows();
+    std::optional<Line> line;
+    if (rows.size() == 1)
+        line = m_project.lines[size_t(rows.first())];
+    PresetsDialog dialog(m_project.sounds, line,
+        m_projectPath.isEmpty() ? QString() : QFileInfo(m_projectPath).absolutePath(), this);
+    connect(&dialog, &PresetsDialog::auditionRequested, this, &MainWindow::audition);
+    connect(&dialog, &PresetsDialog::stopRequested, this, &MainWindow::unloadPlayer);
+    if (dialog.exec() == QDialog::Accepted)
+        soundsChanged(dialog.setup());
+    unloadPlayer();
+}
+
+void MainWindow::soundsChanged(const SoundSetup& sounds)
+{
+    m_project.sounds = sounds;
+    ++m_soundRevision;
+    setModified(true);
+    m_model->refreshStatus();
+    updateActions();
+    updatePreview();
 }
 
 void MainWindow::onExport(const QList<int>& rows)
@@ -989,11 +1038,10 @@ void MainWindow::onOpenFolder()
 
 void MainWindow::onProjectSettings()
 {
-    ProjectSettingsDialog dialog(m_project.exportSettings, m_project.placement, this);
+    ProjectSettingsDialog dialog(m_project.exportSettings, this);
     if (dialog.exec() != QDialog::Accepted)
         return;
     m_project.exportSettings = dialog.settings();
-    m_project.placement = dialog.placement();
     setModified(true);
     m_model->refreshStatus();
     updateActions();
@@ -1010,9 +1058,9 @@ QString MainWindow::previewSource(bool withTrack) const
     QString source = QString("%1|%2|%3|%4").arg(line.id).arg(int(line.treatment)).arg(line.species, line.audioPath);
     // Generating again writes the same file
     source += '|' + Project::audioStamp(line.audioPath);
-    const SpeciesProfile* profile = Project::profileFor(line);
-    if (withTrack && profile && profile->hasAlienTrack()) {
-        source += QString("|%1|%2").arg(line.voiceStart).arg(m_project.placement.alienGainDb);
+    source += '|' + QString::number(m_soundRevision);
+    if (withTrack && m_project.hasAlienTrack(line)) {
+        source += '|' + QString::number(line.voiceStart);
         for (const SnippetPlacement& s : line.snippets)
             source += QString("|%1|%2|%3|%4").arg(s.snippet).arg(s.start).arg(s.gainDb).arg(int(s.locked));
     }
@@ -1031,7 +1079,7 @@ void MainWindow::updatePreview()
         const Line& line = m_project.lines[size_t(selectedRows().first())];
         // A cleared track is about to be filled again
         if (!line.snippets.empty() || line.snippetsEdited)
-            ui->snippetEditor->setTrack(line, m_project.placement);
+            ui->snippetEditor->setTrack(line, m_project.soundFor(line).placement);
         m_previewTimer->start();
         return;
     }
@@ -1067,10 +1115,10 @@ void MainWindow::startPreview()
     if (rows.size() != 1)
         return;
     const Line& line = m_project.lines[size_t(rows.first())];
-    m_previewWatcher.setFuture(QtConcurrent::run([request = m_previewRequest, line, placement = m_project.placement] {
+    m_previewWatcher.setFuture(QtConcurrent::run([request = m_previewRequest, line, sound = m_project.soundFor(line)] {
         Preview preview;
         preview.request = request;
-        LineRender::render(line, placement, preview.render, &preview.error);
+        LineRender::render(line, sound, preview.render, &preview.error);
         return preview;
     }));
 }
@@ -1115,7 +1163,7 @@ void MainWindow::showPreview()
     ui->waveform->setVisible(!track);
     ui->snippetEditor->setVisible(track);
     if (track)
-        ui->snippetEditor->setLine(render.line, render.original, render.pack, m_project.placement);
+        ui->snippetEditor->setLine(render.line, render.original, render.pack, m_project.soundFor(render.line).placement);
     ui->playButton->setEnabled(!buffer.empty());
     ui->stopButton->setEnabled(!buffer.empty());
     if (buffer.empty()) {

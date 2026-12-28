@@ -36,6 +36,10 @@ void applyCurve(AudioBuffer& buffer, const std::vector<CurvePoint>& points);
 // Multiplies by a sine wave that starts at zero with the buffer
 void applyRingModulation(AudioBuffer& buffer, double frequency, double amplitude);
 
+// Keeps every sample under the ceiling. Turns down smoothly a few milliseconds ahead of a
+// peak and recovers over about the release time.
+void applyLimiter(AudioBuffer& buffer, double ceilingDb, double releaseMs);
+
 // Drops everything before the first and after the last sample above the threshold.
 // Leaves the buffer empty if nothing is.
 void trimSilence(AudioBuffer& buffer, double thresholdDb);

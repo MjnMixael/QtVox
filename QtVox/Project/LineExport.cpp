@@ -42,8 +42,9 @@ LineExport::Plan LineExport::plan(const Project& project, const QList<int>& rows
         QString problem = Project::fileNameProblem(line.fileName);
         if (problem.isEmpty() && names.value(line.fileName.toLower()) > 1)
             problem = tr("Another line has the same file name.");
-        if (problem.isEmpty() && !Project::profileFor(line))
-            problem = tr("QtVox does not know the species \"%1\".").arg(line.species);
+        const LineSound sound = project.soundFor(line);
+        if (problem.isEmpty())
+            problem = sound.problem;
         if (problem.isEmpty() && line.audioPath.isEmpty())
             problem = tr("The line has no audio.");
         const QString output = project.outputPath(line);
@@ -60,7 +61,7 @@ LineExport::Plan LineExport::plan(const Project& project, const QList<int>& rows
             ++plan.skipped;
             continue;
         }
-        plan.jobs.append({ line, output, project.exportSettings, project.placement });
+        plan.jobs.append({ line, output, project.exportSettings, sound });
     }
     return plan;
 }
@@ -74,7 +75,7 @@ ExportResult LineExport::run(const ExportJob& job)
     // Taken first, so a file that changes meanwhile shows up as changed
     const QString stamp = Project::audioStamp(job.line.audioPath);
     LineRender render;
-    if (!LineRender::render(job.line, job.placement, render, &result.error))
+    if (!LineRender::render(job.line, job.sound, render, &result.error))
         return result;
     const AudioBuffer& buffer = render.processed;
 
@@ -85,7 +86,7 @@ ExportResult LineExport::run(const ExportJob& job)
         return result;
 
     result.outcome = ExportResult::Outcome::Done;
-    result.key = Project::exportKey(render.line, stamp, job.settings, job.placement);
+    result.key = Project::exportKey(render.line, stamp, job.settings, job.sound);
     result.filled = render.filled;
     result.snippets = render.line.snippets;
     result.voiceStart = render.line.voiceStart;

@@ -14,7 +14,7 @@ class SpeechSettingsDialog : public QDialog
     Q_OBJECT
 
 public:
-    explicit SpeechSettingsDialog(const SpeechSettings& settings, QWidget* parent = nullptr);
+    explicit SpeechSettingsDialog(const SpeechSettings& settings, const QStringList& speciesNames, QWidget* parent = nullptr);
     ~SpeechSettingsDialog() override;
 
     SpeechSettings settings() const;

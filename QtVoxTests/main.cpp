@@ -14,12 +14,17 @@
 #include <QDir>
 #include <QDoubleSpinBox>
 #include <QFile>
+#include <QCborMap>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDoubleSpinBox>
 #include <QGroupBox>
+#include <QLabel>
+#include <QLineEdit>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
-#include <QLineEdit>
 #include <QListWidget>
 #include <QMediaDevices>
 #include <QMediaPlayer>
@@ -32,6 +37,7 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTableView>
+#include <QTabWidget>
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTimer>
@@ -51,6 +57,7 @@
 #include "Project/LineRender.h"
 #include "Project/Project.h"
 #include "Script/ScriptFile.h"
+#include "Project/SoundBundle.h"
 #include "Script/ScriptImport.h"
 #include "Speech/LineSpeech.h"
 #include "Speech/SpeechEngine.h"
@@ -58,10 +65,13 @@
 #include "Theme.h"
 #include "Windows/ImportDialog.h"
 #include "Windows/MainWindow.h"
+#include "Windows/PresetsDialog.h"
 #include "Windows/ProjectSettingsDialog.h"
+#include "Windows/SpeciesDialog.h"
 #include "Windows/SpeechSettingsDialog.h"
 #include "Windows/SpokenTextDialog.h"
 #include "Windows/VoicesDialog.h"
+#include "Widgets/StageEditor.h"
 #include "Widgets/TimelineView.h"
 
 namespace {
@@ -112,13 +122,15 @@ public:
 };
 
 // Answers the next message box, which would otherwise block the test
-void closeNextMessageBox(QString* text = nullptr)
+void closeNextMessageBox(QString* text = nullptr, int tries = 50)
 {
-    QTimer::singleShot(200, qApp, [text] {
+    QTimer::singleShot(200, qApp, [text, tries] {
         if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
             if (text)
                 *text = box->text() + '\n' + box->informativeText();
             box->close();
+        } else if (tries > 1) {
+            closeNextMessageBox(text, tries - 1);
         }
     });
 }
@@ -147,6 +159,12 @@ private slots:
     void preparesRealText();
     void readsVoiceCatalog();
     void plansSpeech();
+    void limits();
+    void savesSounds();
+    void combinesPacks();
+    void sharesSpecies();
+    void windowEditsPresets();
+    void windowEditsSpecies();
     void windowImports();
     void windowExports();
     void windowPreviews();
@@ -201,8 +219,8 @@ void QtVoxTests::projectRoundTrip()
     project.speech.pronunciations = { { "GTD", "G T D" } };
     project.speech.skipHeadings = false;
     line.snippetsEdited = true;
-    project.placement.lead = 0.3;
-    project.placement.alienGainDb = -4.5;
+    project.sounds.species[1].placement.lead = 0.3;
+    project.sounds.species[1].placement.alienGainDb = -4.5;
     project.lines = { line, Line() };
 
     QString error;
@@ -231,7 +249,7 @@ void QtVoxTests::projectRoundTrip()
     QVERIFY(loaded.lines[0].voice == line.voice && !loaded.lines[1].voice);
     QVERIFY(loaded.speech.toJson() == project.speech.toJson());
     QVERIFY(loaded.lines[0].snippetsEdited && !loaded.lines[1].snippetsEdited);
-    QVERIFY(loaded.placement == project.placement);
+    QVERIFY(loaded.sounds.species[1].placement == project.sounds.species[1].placement);
     QCOMPARE(loaded.exportSettings.folder, QDir::cleanPath(path("out dir")));
     QVERIFY(loaded.exportSettings.format == ExportSettings::Format::Wav);
     QCOMPARE(loaded.exportSettings.quality, 7);
@@ -394,7 +412,7 @@ void QtVoxTests::readsCsv()
     QCOMPARE(read.lines[0].sender, "Alpha 1");
     QCOMPARE(read.lines[1].fileName, "b.ogg");
     QCOMPARE(read.lines[1].text, "Plain");
-    const auto made = ScriptImport::makeRows(read.lines, {});
+    const auto made = ScriptImport::makeRows(read.lines, SoundSetup::builtInSpecies());
     QVERIFY(made.rows[0].treatment == Treatment::Standard && made.rows[1].treatment == Treatment::Radio);
 
     // Tabs, commas in the text, no headings, and the text first
@@ -411,7 +429,7 @@ void QtVoxTests::checksImportRows()
 {
     using Action = ImportRow::Action;
     const ScriptContents read = ScriptFile::readFred(Script, ScriptFile::defaultTemplate());
-    ScriptImport::Rows made = ScriptImport::makeRows(read.lines, ScriptImport::defaultVasudanWords());
+    ScriptImport::Rows made = ScriptImport::makeRows(read.lines, SoundSetup::builtInSpecies());
     QCOMPARE(made.repeats, 1);
     QCOMPARE(made.rows.size(), 6);
     QVERIFY(made.rows[0].treatment == Treatment::Standard);
@@ -551,19 +569,19 @@ void QtVoxTests::rendersAlienLines()
 
     LineRender radio, again, standard;
     QString error;
-    QVERIFY2(LineRender::render(line, {}, radio, &error), qPrintable(error));
+    QVERIFY2(LineRender::render(line, SoundSetup().sound(line.species, line.treatment), radio, &error), qPrintable(error));
     QVERIFY(radio.filled && !radio.line.snippets.empty());
     QVERIFY(std::abs(Dsp::loudnessDb(radio.processed) - -10.6) < 1.5);
 
     // Once filled, a line comes out the same every time
-    QVERIFY(LineRender::render(radio.line, {}, again));
+    QVERIFY(LineRender::render(radio.line, SoundSetup().sound(line.species, line.treatment), again));
     QVERIFY(!again.filled);
     QVERIFY(again.processed == radio.processed);
 
     // Standard has no beeps
     line = radio.line;
     line.treatment = Treatment::Standard;
-    QVERIFY(LineRender::render(line, {}, standard));
+    QVERIFY(LineRender::render(line, SoundSetup().sound(line.species, line.treatment), standard));
     AudioBuffer intro, outro;
     QVERIFY(AudioFile::load(":/Clips/MsgIntro.wav", intro) && AudioFile::load(":/Clips/MsgOutro.wav", outro));
     QVERIFY(std::abs(double(radio.processed.size()) - double(standard.processed.size() + intro.size() + outro.size()))
@@ -585,10 +603,10 @@ void QtVoxTests::rendersAlienLines()
     // A deleted track stays empty; an unknown snippet explains itself
     line.snippets.clear();
     line.snippetsEdited = true;
-    QVERIFY(LineRender::render(line, {}, again));
+    QVERIFY(LineRender::render(line, SoundSetup().sound(line.species, line.treatment), again));
     QVERIFY(!again.filled && again.line.snippets.empty());
     line.snippets = { { "not in the pack", 0.0, 0.0, false } };
-    QVERIFY(!LineRender::render(line, {}, again, &error));
+    QVERIFY(!LineRender::render(line, SoundSetup().sound(line.species, line.treatment), again, &error));
     QVERIFY(error.contains("not in the pack"));
 }
 
@@ -717,6 +735,483 @@ void QtVoxTests::plansSpeech()
     const LineSpeech::Plan replace = LineSpeech::plan(project, { 3 }, path("speech1"), LineSpeech::Existing::Replace);
     QCOMPARE(replace.jobs.size(), 1);
     QVERIFY(replace.jobs[0].path.endsWith("/taken_2.wav"));
+}
+
+void QtVoxTests::limits()
+{
+    // Quiet, a loud stretch, one lone peak, quiet again
+    AudioBuffer in(SampleRate * 2);
+    for (size_t i = 0; i < in.size(); ++i) {
+        const double t = double(i) / SampleRate;
+        in[i] = float((t > 0.5 && t < 0.8 ? 3.0 : 0.3) * std::sin(2 * 3.14159265358979 * 440 * t));
+    }
+    in[size_t(SampleRate * 1.6)] = -5.0f;
+    AudioBuffer out = in;
+    Dsp::applyLimiter(out, -1.0, 100.0);
+    QCOMPARE(out.size(), in.size());
+    const float ceiling = float(Dsp::fromDb(-1.0));
+    double steepest = 0, before = 1;
+    for (size_t i = 0; i < out.size(); ++i) {
+        QVERIFY(std::abs(out[i]) <= ceiling + 1e-6f);
+        if (std::abs(in[i]) < 0.05)
+            continue;
+        const double gain = double(out[i]) / double(in[i]);
+        QVERIFY(gain > 0 && gain < 1.0001);
+        steepest = std::max(steepest, std::abs(gain - before));
+        before = gain;
+    }
+    QVERIFY2(steepest < 0.1, qPrintable(QString::number(steepest)));     // Turned down gradually
+    // Untouched well before a peak, still loud during it, and recovered after
+    for (size_t i = 0; i < size_t(SampleRate * 0.49); ++i)
+        QCOMPARE(out[i], in[i]);
+    QVERIFY(Dsp::peakDb(AudioBuffer(out.begin() + SampleRate * 6 / 10, out.begin() + SampleRate * 7 / 10)) > -1.5);
+    QVERIFY(std::abs(Dsp::peakDb(AudioBuffer(out.end() - 1000, out.end())) - Dsp::toDb(0.3)) < 0.3);
+    AudioBuffer quiet = speechLike(0.5, 500), same = quiet;
+    Dsp::applyLimiter(same, -1.0, 100.0);
+    QVERIFY(same == quiet);
+    AudioBuffer tiny{ 4.0f }, none;
+    Dsp::applyLimiter(tiny, -6.0, 100.0);
+    Dsp::applyLimiter(none, -6.0, 100.0);
+    QVERIFY(std::abs(tiny[0] - float(Dsp::fromDb(-6.0))) < 1e-6f && none.empty());
+
+    // In a preset it holds the voice down and leaves the beeps alone
+    Preset plain = Preset::terranRadio(), limited = plain;
+    limited.stages.insert(limited.stages.end() - 1, Stage{ LimiterStage{ -20.0, 100.0 } });
+    AudioBuffer a = speechLike(2.0, 700), b = a, intro, outro;
+    QVERIFY(plain.process(a) && limited.process(b) && AudioFile::load(":/Clips/MsgIntro.wav", intro)
+        && AudioFile::load(":/Clips/MsgOutro.wav", outro));
+    QCOMPARE(a.size(), b.size());
+    QVERIFY(std::equal(intro.begin(), intro.end(), b.begin()));
+    const auto voice = [&](const AudioBuffer& line) {
+        return Dsp::peakDb(AudioBuffer(line.begin() + qsizetype(intro.size()), line.end() - qsizetype(outro.size())));
+    };
+    QVERIFY(voice(a) > -15.0);
+    QVERIFY(std::abs(voice(b) - -20.0) < 0.01);
+}
+
+void QtVoxTests::savesSounds()
+{
+    writeAudio("audio/beep.wav", 0.2);
+    Project project;
+    project.sounds = SoundSetup();
+    QCOMPARE(project.sounds.speciesNames(), QStringList({ "Terran", "Vasudan" }));
+    QVERIFY(project.save(path("plain.qtvox")));
+    QFile plain(path("plain.qtvox"));
+    QVERIFY(plain.open(QIODevice::ReadOnly));
+    QVERIFY(!plain.readAll().contains("species"));  // Nothing changed, so nothing to say
+
+    // One of every stage survives
+    Preset preset{ "Mine", {} };
+    for (const Stage& stage : StageEditor::newStages())
+        preset.stages.push_back(stage);
+    std::get<ClipsStage>(preset.stages.back().settings).introPath = QDir::cleanPath(path("audio/beep.wav"));
+    preset.stages[2].enabled = false;
+    std::get<BackgroundStage>(preset.stages[7].settings).path = QDir::cleanPath(path("audio/beep.wav"));
+    project.sounds.presets.append(preset);
+    SpeciesProfile alien = SoundSetup::builtInSpecies()[1];
+    alien.name = "Ancient";
+    alien.radio.mix = "Mine";
+    alien.importWords = QStringList{ "ANC" };
+    alien.packs.append(QDir::cleanPath(path("audio")));
+    alien.snippetSettings["krax-nif"] = { false, -3.0 };
+    project.sounds.species.append(alien);
+    project.sounds.species[0].standard.mix = "Mine";
+    QVERIFY(project.save(path("sounds.qtvox")));
+    QFile saved(path("sounds.qtvox"));
+    QVERIFY(saved.open(QIODevice::ReadOnly));
+    const QByteArray data = saved.readAll();
+    QVERIFY(data.contains("\"audio/beep.wav\"") && !data.contains(m_dir.path().toUtf8()));
+
+    Project loaded;
+    QString error;
+    QVERIFY2(loaded.load(path("sounds.qtvox"), &error), qPrintable(error));
+    QCOMPARE(loaded.sounds.speciesNames(), QStringList({ "Terran", "Vasudan", "Ancient" }));
+    QVERIFY(loaded.sounds.presets[0].toJson() == preset.toJson());
+    for (int i = 0; i < 3; ++i)
+        QVERIFY(loaded.sounds.species[i].toJson() == project.sounds.species[i].toJson());
+    QCOMPARE(loaded.sounds.usersOf("Mine"), QStringList({ "Terran", "Ancient" }));
+    QCOMPARE(loaded.sounds.freePresetName("mine"), "mine (2)");
+
+    // Projects from before species had their own timing
+    QFile old(path("old.qtvox"));
+    QVERIFY(old.open(QIODevice::WriteOnly));
+    old.write(R"({"app":"QtVox","version":1,"placement":{"lead":0.4},"lines":[]})");
+    old.close();
+    QVERIFY(loaded.load(path("old.qtvox")));
+    QCOMPARE(loaded.sounds.profile("Vasudan")->placement.lead, 0.4);
+
+    // A background sound repeats to the end of the line and does not make it longer
+    AudioBuffer hum(SampleRate, 0.0f), beep;
+    QVERIFY(AudioFile::load(path("audio/beep.wav"), beep));
+    const Preset noisy{ "", { { BackgroundStage{ path("audio/beep.wav"), 0.0 } } } };
+    QVERIFY(noisy.process(hum));
+    QCOMPARE(hum.size(), size_t(SampleRate));
+    QVERIFY(std::equal(beep.begin(), beep.end(), hum.begin() + qsizetype(beep.size() * 3)));
+
+    // What is missing says so
+    SoundSetup broken;
+    broken.species[0].radio.mix = "Gone";
+    broken.species[1].packs.clear();
+    QVERIFY(broken.sound("Terran", Treatment::Radio).problem.contains("Gone"));
+    QVERIFY(broken.sound("Terran", Treatment::Standard).problem.isEmpty());
+    QVERIFY(!broken.sound("Vasudan", Treatment::Radio).problem.isEmpty());
+    QVERIFY(broken.sound("Nobody", Treatment::Radio).problem.contains("Nobody"));
+
+    // Values that would break the math are brought into range
+    Preset wild;
+    QVERIFY(Preset::fromJson(QJsonDocument::fromJson(R"({"stages":[{"type":"eq","bands":[{"type":"peak",
+        "frequency":0,"gainDb":999,"width":0}]},{"type":"limiter","ceilingDb":50,"releaseMs":0}]})").object(), wild));
+    AudioBuffer audio = speechLike(0.5, 700);
+    QVERIFY(wild.process(audio));
+    QVERIFY(std::all_of(audio.begin(), audio.end(), [](float v) { return std::isfinite(v); }));
+
+    // Species from a script go by each species' own words
+    ScriptLine line;
+    line.fileName = "x";
+    line.persona = "Anc-1";
+    QCOMPARE(ScriptImport::makeRows({ line }, project.sounds.species).rows[0].species, "Ancient");
+}
+
+void QtVoxTests::combinesPacks()
+{
+    QVERIFY(QDir(m_dir.path()).mkpath("packA") && QDir(m_dir.path()).mkpath("packB"));
+    writeAudio("packA/one.wav", 0.7);
+    writeAudio("packA/both.wav", 0.7);
+    writeAudio("packB/both.wav", 1.1);
+    writeAudio("packB/long.wav", 3.0);
+    QFile json(path("packA/pack.json"));
+    QVERIFY(json.open(QIODevice::WriteOnly));
+    json.write(R"({"name":"First","author":"Someone","snippets":{"one":{"autoFill":false,"gainDb":-3}}})");
+    json.close();
+    const auto first = SnippetPack::get(path("packA"));
+    QVERIFY(first);
+    QCOMPARE(first->name, "First");
+    QCOMPARE(first->author, "Someone");
+    QVERIFY(!first->find("one")->autoFill && first->find("one")->gainDb == -3.0);
+
+    const QStringList folders{ path("packA"), path("packB") };
+    const SnippetSettingsMap settings{ { "one", { true, -2.0 } }, { "long", { true, 0.0 } } };
+    const auto pack = SnippetPack::get(folders, settings);
+    QCOMPARE(pack->snippets.size(), size_t(3));
+    QVERIFY(pack->find("both")->seconds() < 1.0);   // From the first folder
+    QVERIFY(pack->find("one")->autoFill && pack->find("one")->gainDb == -5.0);
+    QVERIFY(pack->find("long")->autoFill && !SnippetPack::get(folders, {})->find("long")->autoFill);
+    QCOMPARE(SnippetPack::get(folders, settings), pack);    // Kept, not built again
+    QString error;
+    QVERIFY(!SnippetPack::get(QStringList{ path("packA"), path("nowhere") }, {}, &error) && error.contains("nowhere"));
+
+    // New files show up without a restart
+    writeAudio("packA/two.wav", 0.6);
+    QVERIFY(SnippetPack::get(path("packA"))->find("two"));
+
+    // Volume reaches the audio, and the export key
+    writeAudio("audio/packline.wav", 2.0, 700);
+    Project project;
+    project.sounds.species[1].packs = folders;
+    Line line;
+    line.fileName = "packline";
+    line.species = "Vasudan";
+    line.audioPath = path("audio/packline.wav");
+    line.snippets = { { "both", 0.0, 0.0, false } };
+    LineRender before, after;
+    QVERIFY2(LineRender::render(line, project.soundFor(line), before, &error), qPrintable(error));
+    const QString key = project.exportKeyFor(line);
+    project.sounds.species[1].snippetSettings["both"] = { {}, -20.0 };
+    QVERIFY(LineRender::render(line, project.soundFor(line), after));
+    QVERIFY(before.processed != after.processed);
+    QVERIFY(project.exportKeyFor(line) != key);
+}
+
+void QtVoxTests::sharesSpecies()
+{
+    QVERIFY(QDir(m_dir.path()).mkpath("from/clicks") && QDir(m_dir.path()).mkpath("to"));
+    writeAudio("from/clicks/click.wav", 0.7);
+    writeAudio("from/clicks/clack.wav", 0.6);
+    writeAudio("from/beep.wav", 0.2);
+    QFile notes(path("from/clicks/notes.txt"));
+    QVERIFY(notes.open(QIODevice::WriteOnly) && notes.write("private") > 0);
+    notes.close();
+    SoundSetup setup;
+    Preset preset = Preset::terranRadio();
+    preset.name = "Clicker Radio";
+    std::get<ClipsStage>(preset.stages.back().settings).introPath = path("from/beep.wav");
+    setup.presets = { preset, { "Unrelated", {} } };
+    SpeciesProfile clicker = SoundSetup::builtInSpecies()[1];
+    clicker.name = "Clicker";
+    clicker.radio.mix = "Clicker Radio";
+    clicker.packs = QStringList{ path("from/clicks") };
+    setup.species.append(clicker);
+    const QString file = path("Clicker.qtvoxspecies");
+    QString error;
+    QVERIFY2(SoundBundle::save(file, setup, { "Clicker" }, {}, &error), qPrintable(error));
+    QFile written(file);
+    QVERIFY(written.open(QIODevice::ReadOnly));
+    const QByteArray data = written.readAll();
+    QVERIFY(!data.contains("private") && !data.contains(m_dir.path().toUtf8()) && !data.contains("Unrelated"));
+    QVERIFY(QDir(path("from")).removeRecursively());
+
+    // Into another project, twice: the second gets its own names and folder
+    SoundSetup target;
+    SoundBundle::Imported imported;
+    QVERIFY(!SoundBundle::import(file, QString(), target, imported, &error));  // Nowhere to put it
+    QCOMPARE(target.species.size(), 2);
+    QVERIFY2(SoundBundle::import(file, path("to"), target, imported, &error), qPrintable(error));
+    QCOMPARE(imported.species, QStringList("Clicker"));
+    QVERIFY(QFile::exists(path("to/sounds/Clicker")));
+    QVERIFY(SoundBundle::import(file, path("to"), target, imported, &error));
+    QCOMPARE(imported.species, QStringList("Clicker (2)"));
+    QCOMPARE(target.profile("Clicker (2)")->radio.mix, "Clicker Radio (2)");
+    QCOMPARE(imported.folder, QDir::cleanPath(path("to/sounds/Clicker_2")));
+
+    writeAudio("audio/clicker.wav", 2.0, 700);
+    Line line;
+    line.species = "Clicker (2)";
+    line.audioPath = path("audio/clicker.wav");
+    LineRender render;
+    QVERIFY2(LineRender::render(line, target.sound(line.species, Treatment::Radio), render, &error), qPrintable(error));
+    QCOMPARE(render.pack->snippets.size(), size_t(2));
+
+    // Files that try to write elsewhere, or anything but audio, change nothing
+    const auto tampered = [&](const QString& name, const QString& packPath) {
+        QCborMap bundle = QCborValue::fromCbor(data).toMap();
+        if (!name.isEmpty()) {
+            QCborMap files = bundle.value("files").toMap();
+            files.insert(name, QByteArray("x"));
+            bundle[QStringLiteral("files")] = files;
+        }
+        if (!packPath.isEmpty()) {
+            QCborArray species = bundle.value("species").toArray();
+            QCborMap one = species.at(0).toMap();
+            one[QStringLiteral("packs")] = QCborArray{ packPath };
+            species[0] = one;
+            bundle[QStringLiteral("species")] = species;
+        }
+        QFile out(path("bad.qtvoxspecies"));
+        if (!out.open(QIODevice::WriteOnly) || out.write(QCborValue(bundle).toCbor()) <= 0)
+            return false;
+        out.close();
+        SoundSetup copy = target;
+        error.clear();
+        return !SoundBundle::import(path("bad.qtvoxspecies"), path("to"), copy, imported, &error)
+            && !error.isEmpty() && copy.species.size() == target.species.size();
+    };
+    for (const char* name : { "../escape.wav", "clips/../../escape.wav", "C:/escape.wav", "/escape.wav", "clips/run.exe",
+             "a\\..\\b.wav", "clips//x.wav" })
+        QVERIFY2(tampered(name, QString()), name);
+    QVERIFY(tampered(QString(), "C:/Users"));
+    QVERIFY(tampered(QString(), "bundle:../.."));
+    QCOMPARE(QDir(path("to/sounds")).entryList(QDir::Dirs | QDir::NoDotAndDotDot), QStringList({ "Clicker", "Clicker_2" }));
+    QVERIFY(!QFile::exists(path("to/escape.wav")) && !QFile::exists(path("escape.wav")));
+    QFile junk(path("junk.qtvoxspecies"));
+    QVERIFY(junk.open(QIODevice::WriteOnly) && junk.write("junk") > 0);
+    junk.close();
+    QVERIFY(!SoundBundle::import(path("junk.qtvoxspecies"), path("to"), target, imported, &error));
+}
+
+void QtVoxTests::windowEditsPresets()
+{
+    writeAudio("audio/preset1.wav", 2.0, 700);
+    Project setup;
+    setup.exportSettings.folder = path("preset_out");
+    Line line;
+    line.fileName = "preset1";
+    line.audioPath = path("audio/preset1.wav");
+    setup.lines = { line };
+    QVERIFY(setup.save(path("presets.qtvox")));
+    MainWindow window;
+    window.resize(1000, 700);
+    window.show();
+    window.openProject(path("presets.qtvox"));
+    QSignalSpy exported(&window, &MainWindow::exportFinished);
+    window.exportRows({ 0 }, LineExport::Existing::Replace);
+    QVERIFY(exported.wait(10000));
+    window.findChild<QTableView*>("lineTable")->selectRow(0);
+
+    bool ran = false;
+    const auto inDialog = [&](const std::function<void(PresetsDialog&)>& steps) {
+        ran = false;
+        QTimer::singleShot(200, qApp, [&ran, steps] {
+            auto* dialog = qobject_cast<PresetsDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            steps(*dialog);
+            ran = true;
+            dialog->close();    // Only matters if the steps did not get to the end
+        });
+        window.findChild<QAction*>("actionPresets")->trigger();
+    };
+    const auto click = [](QWidget& dialog, const char* name) { dialog.findChild<QPushButton*>(name)->click(); };
+
+    inDialog([&](PresetsDialog& dialog) {
+        QSignalSpy ready(&dialog, &PresetsDialog::previewReady);
+        QVERIFY(ready.wait(5000));
+        // Opens on the line's own preset, which is built in and read only
+        QCOMPARE(dialog.findChild<QLineEdit*>("nameEdit")->text(), "Terran Radio");
+        QVERIFY(!dialog.findChild<StageEditor*>()->isEnabled());
+        AudioBuffer heard;
+        connect(&dialog, &PresetsDialog::auditionRequested, &dialog, [&heard](const AudioBuffer& audio) { heard = audio; });
+        click(dialog, "playButton");
+        const AudioBuffer plain = heard;
+        QVERIFY(!plain.empty());
+        screenshot(dialog, "presets_builtin");
+
+        click(dialog, "duplicateButton");
+        auto* name = dialog.findChild<QLineEdit*>("nameEdit");
+        QCOMPARE(name->text(), "Terran Radio (2)");
+        name->setText("Tame Radio");
+        emit name->editingFinished();
+        auto* stages = dialog.findChild<QListWidget*>("stageList");
+        auto* menu = dialog.findChild<QPushButton*>("addStageButton")->menu();
+        for (QAction* action : menu->actions())
+            if (action->text() == "Limiter")
+                action->trigger();
+        QCOMPARE(stages->count(), 6);
+        QCOMPARE(stages->currentRow(), 4);      // Before the beeps
+        dialog.findChild<QDoubleSpinBox*>("ceilingSpin")->setValue(-20.0);
+        // Asked for before the change is worked in, so it waits for it
+        heard.clear();
+        click(dialog, "playButton");
+        QVERIFY(heard.empty());
+        QVERIFY(ready.wait(5000));
+        const auto middle = [](const AudioBuffer& audio) {
+            const auto center = audio.begin() + qsizetype(audio.size() / 2);
+            return Dsp::peakDb(AudioBuffer(center - 20000, center + 20000));
+        };
+        QCOMPARE(heard.size(), plain.size());
+        QVERIFY(middle(plain) > -15.0 && middle(heard) < -19.9);
+        screenshot(dialog, "presets");
+
+        // Table edits, and moving stages
+        stages->setCurrentRow(0);
+        auto* bands = dialog.findChild<QTableWidget*>("bandTable");
+        QCOMPARE(bands->rowCount(), 3);
+        bands->item(1, 2)->setData(Qt::EditRole, 500.0);
+        screenshot(dialog, "presets_eq");
+        const auto eq = std::get<EqStage>(dialog.setup().presets[0].stages[0].settings);
+        QCOMPARE(eq.bands[1].gainDb, 60.0);
+        QCOMPARE(bands->item(1, 2)->text(), "60");
+        QCOMPARE(eq.bands[1].frequency, 1808.5);
+        click(dialog, "downButton");
+        QVERIFY(std::holds_alternative<EqStage>(dialog.setup().presets[0].stages[1].settings));
+        click(dialog, "upButton");
+        bands->item(1, 2)->setData(Qt::EditRole, 12.6);
+        stages->setCurrentRow(5);
+        screenshot(dialog, "presets_beeps");
+        dialog.accept();
+    });
+    QVERIFY(ran);
+    QVERIFY(window.isWindowModified());
+    // No species uses it yet, so the line is still as exported
+    QCOMPARE(cell(window, 0, LineListModel::Status), "Exported");
+
+    inDialog([&](PresetsDialog& dialog) {
+        QCOMPARE(dialog.setup().presets.size(), 1);
+        click(dialog, "newButton");
+        dialog.reject();
+    });
+    QVERIFY(ran);
+    window.findChild<QAction*>("actionSave")->trigger();
+    Project saved;
+    QVERIFY(saved.load(path("presets.qtvox")));
+    QCOMPARE(saved.sounds.presetNames().last(), "Tame Radio");
+    QCOMPARE(std::get<LimiterStage>(saved.sounds.presets[0].stages[4].settings).ceilingDb, -20.0);
+}
+
+void QtVoxTests::windowEditsSpecies()
+{
+    writeAudio("audio/sp1.wav", 2.0, 700);
+    QVERIFY(QDir(m_dir.path()).mkpath("chirps"));
+    for (const char* name : { "chirp1", "chirp2", "chirp3" })
+        writeAudio(QString("chirps/%1.wav").arg(name), 0.5, 900);
+    Project setup;
+    setup.exportSettings.folder = path("species_out");
+    setup.speech.voices["Bird"].voice = "tweet";
+    SpeciesProfile bird = SoundSetup::builtInSpecies()[0];
+    bird.name = "Bird";
+    setup.sounds.species.append(bird);
+    for (const char* species : { "Terran", "Bird" }) {
+        Line line;
+        line.fileName = QString("sp_") + species;
+        line.species = species;
+        line.audioPath = path("audio/sp1.wav");
+        setup.lines.push_back(line);
+    }
+    QVERIFY(setup.save(path("species.qtvox")));
+    MainWindow window;
+    window.resize(1000, 700);
+    window.show();
+    window.openProject(path("species.qtvox"));
+    QSignalSpy exported(&window, &MainWindow::exportFinished);
+    window.exportRows({ 0, 1 }, LineExport::Existing::Replace);
+    QVERIFY(exported.wait(10000));
+    QCOMPARE(cell(window, 1, LineListModel::Status), "Exported");
+
+    bool ran = false;
+    QTimer::singleShot(200, qApp, [&] {
+        auto* dialog = qobject_cast<SpeciesDialog*>(QApplication::activeModalWidget());
+        QVERIFY(dialog);
+        auto* list = dialog->findChild<QListWidget*>("speciesList");
+        auto* name = dialog->findChild<QLineEdit*>("nameEdit");
+        auto* remove = dialog->findChild<QPushButton*>("removeButton");
+        QVERIFY(!name->isEnabled() && !remove->isEnabled());    // Terran
+        list->setCurrentRow(1);
+        auto* tabs = dialog->findChild<QTabWidget*>("tabs");
+        screenshot(*dialog, "species_sound");
+        tabs->setCurrentIndex(1);
+        screenshot(*dialog, "species_alien");
+        tabs->setCurrentIndex(2);
+        screenshot(*dialog, "species_snippets");
+        QCOMPARE(dialog->findChild<QTableWidget*>("snippetTable")->rowCount(), 159);
+
+        // A species in use can be renamed but not removed
+        list->setCurrentRow(2);
+        QString message;
+        closeNextMessageBox(&message);
+        remove->click();
+        QVERIFY(message.contains("Change their species first"));
+        QCOMPARE(list->count(), 3);
+        name->setText("terran");
+        emit name->editingFinished();
+        QCOMPARE(name->text(), "terran (2)");
+        name->setText("Avian");
+        emit name->editingFinished();
+
+        dialog->findChild<QCheckBox*>("alienCheck")->setChecked(true);
+        dialog->addPack(path("chirps"));
+        auto* snippets = dialog->findChild<QTableWidget*>("snippetTable");
+        QCOMPARE(snippets->rowCount(), 3);
+        snippets->item(0, 0)->setCheckState(Qt::Unchecked);
+        snippets->item(1, 2)->setData(Qt::EditRole, -4.0);
+        dialog->findChild<QDoubleSpinBox*>("leadSpin")->setValue(0.5);
+        const SpeciesProfile& changed = dialog->setup().species[2];
+        QCOMPARE(changed.snippetSettings.size(), 2);
+        QVERIFY(changed.snippetSettings["chirp1"].autoFill == std::optional(false));
+        QCOMPARE(changed.snippetSettings["chirp2"].gainDb, -4.0);
+        snippets->item(0, 0)->setCheckState(Qt::Checked);   // Back to how it came
+        QCOMPARE(dialog->setup().species[2].snippetSettings.size(), 1);
+        snippets->item(0, 0)->setCheckState(Qt::Unchecked);
+        ran = true;
+        dialog->accept();
+    });
+    window.findChild<QAction*>("actionSpecies")->trigger();
+    QVERIFY(ran);
+    QCOMPARE(cell(window, 1, LineListModel::Species), "Avian");
+    QCOMPARE(cell(window, 0, LineListModel::Status), "Exported");
+    QCOMPARE(cell(window, 1, LineListModel::Status), "Changed since export");
+
+    // Its lines now get an alien track from the new pack
+    window.exportRows({ 1 }, LineExport::Existing::Replace);
+    QVERIFY(exported.wait(10000));
+    QCOMPARE(cell(window, 1, LineListModel::Status), "Exported");
+    window.findChild<QAction*>("actionSave")->trigger();
+    Project saved;
+    QVERIFY(saved.load(path("species.qtvox")));
+    QCOMPARE(saved.lines[1].species, "Avian");
+    QCOMPARE(saved.speech.voices["Avian"].voice, "tweet");
+    QVERIFY(!saved.speech.voices.contains("Bird"));
+    QVERIFY(!saved.lines[1].snippets.empty());
+    for (const SnippetPlacement& p : saved.lines[1].snippets)
+        QVERIFY(p.snippet == "chirp2" || p.snippet == "chirp3");
+    QCOMPARE(saved.sounds.species[2].packs, QStringList(QDir::cleanPath(path("chirps"))));
 }
 
 void QtVoxTests::windowImports()
@@ -905,12 +1400,11 @@ void QtVoxTests::windowPreviews()
     QVERIFY(ready.wait(5000));
     QVERIFY(play->isEnabled());
 
-    ProjectSettingsDialog dialog({ path("x"), ExportSettings::Format::Ogg, 10 }, PlacementSettings(), &window);
+    ProjectSettingsDialog dialog({ path("x"), ExportSettings::Format::Ogg, 10 }, &window);
     dialog.show();
     screenshot(dialog, "settings");
     QCOMPARE(dialog.settings().folder, QDir::cleanPath(path("x")));
     QCOMPARE(dialog.settings().quality, 10);
-    QVERIFY(dialog.placement() == PlacementSettings());
 }
 
 void QtVoxTests::windowEditsSnippets()

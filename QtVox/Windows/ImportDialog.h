@@ -32,9 +32,9 @@ private:
     void updateSummary();
     void onTableMenu(const QPoint& position);
     QList<int> selectedRows() const;
-    QStringList vasudanWords() const;
 
     Ui::ImportDialog* ui;
+    const Project& m_project;
     ImportModel* m_model;
     QSortFilterProxyModel* m_filter;
     QTimer* m_readTimer;

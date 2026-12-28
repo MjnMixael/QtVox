@@ -18,13 +18,13 @@
 namespace {
 
 const QString TemplateKey = QStringLiteral("import/fredTemplate");
-const QString VasudanKey = QStringLiteral("import/vasudanWords");
 
 } // namespace
 
 ImportDialog::ImportDialog(const QString& path, const QByteArray& data, const Project& project, QWidget* parent)
     : QDialog(parent)
     , ui(new Ui::ImportDialog)
+    , m_project(project)
     , m_model(new ImportModel(project, this))
     , m_filter(new QSortFilterProxyModel(this))
     , m_readTimer(new QTimer(this))
@@ -41,7 +41,6 @@ ImportDialog::ImportDialog(const QString& path, const QByteArray& data, const Pr
     QSettings settings;
     ui->templateEdit->setPlainText(settings.value(TemplateKey, ScriptFile::defaultTemplate()).toString());
     ui->templateEdit->setFixedHeight(ui->templateEdit->fontMetrics().lineSpacing() * 5 + 10);
-    ui->vasudanEdit->setText(settings.value(VasudanKey, ScriptImport::defaultVasudanWords().join(", ")).toString());
 
     m_filter->setSourceModel(m_model);
     m_filter->setFilterKeyColumn(-1);
@@ -68,7 +67,6 @@ ImportDialog::ImportDialog(const QString& path, const QByteArray& data, const Pr
     connect(m_readTimer, &QTimer::timeout, this, &ImportDialog::readScript);
     const auto later = [this] { m_readTimer->start(); };
     connect(ui->templateEdit, &QPlainTextEdit::textChanged, this, later);
-    connect(ui->vasudanEdit, &QLineEdit::textEdited, this, later);
     connect(ui->templateReset, &QPushButton::clicked, this,
         [this] { ui->templateEdit->setPlainText(ScriptFile::defaultTemplate()); });
     for (QComboBox* combo : { ui->fileColumn, ui->textColumn, ui->speakerColumn, ui->speciesColumn, ui->treatmentColumn })
@@ -106,7 +104,6 @@ void ImportDialog::accept()
     QSettings settings;
     if (m_isFred)
         settings.setValue(TemplateKey, ui->templateEdit->toPlainText());
-    settings.setValue(VasudanKey, ui->vasudanEdit->text());
     QDialog::accept();
 }
 
@@ -143,7 +140,7 @@ void ImportDialog::readScript()
         columns.hasHeader = ui->headerCheck->isChecked();
         m_contents = ScriptFile::linesFromCsv(m_csv, columns);
     }
-    const ScriptImport::Rows rows = ScriptImport::makeRows(m_contents.lines, vasudanWords());
+    const ScriptImport::Rows rows = ScriptImport::makeRows(m_contents.lines, m_project.sounds.species);
     m_repeats = rows.repeats;
     m_model->setRows(rows.rows);
 }
@@ -192,7 +189,7 @@ void ImportDialog::onTableMenu(const QPoint& position)
         menu.addAction(tr("Set to %1").arg(LineListModel::treatmentName(treatment)), this,
             [this, rows, treatment] { m_model->setTreatment(rows, treatment); });
     menu.addSeparator();
-    for (const QString& species : Project::speciesNames())
+    for (const QString& species : m_project.sounds.speciesNames())
         menu.addAction(tr("Set to %1").arg(species), this, [this, rows, species] { m_model->setSpecies(rows, species); });
     menu.exec(ui->table->viewport()->mapToGlobal(position));
 }
@@ -204,13 +201,4 @@ QList<int> ImportDialog::selectedRows() const
     for (const QModelIndex& index : indexes)
         rows.append(m_filter->mapToSource(index).row());
     return rows;
-}
-
-QStringList ImportDialog::vasudanWords() const
-{
-    QStringList words;
-    for (const QString& word : ui->vasudanEdit->text().split(',', Qt::SkipEmptyParts))
-        if (!word.trimmed().isEmpty())
-            words.append(word.trimmed());
-    return words;
 }

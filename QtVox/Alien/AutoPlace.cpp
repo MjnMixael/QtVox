@@ -22,6 +22,23 @@ const Snippet* pick(const std::vector<const Snippet*>& choices, AutoPlace::Rando
 
 } // namespace
 
+QJsonObject PlacementSettings::toJson() const
+{
+    return { { "lead", lead }, { "earlyEnd", earlyEnd }, { "shortestBreak", shortestBreak },
+        { "longestBreak", longestBreak }, { "alienGainDb", alienGainDb } };
+}
+
+PlacementSettings PlacementSettings::fromJson(const QJsonObject& json)
+{
+    PlacementSettings p;
+    p.lead = std::clamp(json["lead"].toDouble(p.lead), 0.0, 5.0);
+    p.earlyEnd = std::clamp(json["earlyEnd"].toDouble(p.earlyEnd), 0.0, 5.0);
+    p.shortestBreak = std::clamp(json["shortestBreak"].toDouble(p.shortestBreak), -1.0, 5.0);
+    p.longestBreak = std::clamp(json["longestBreak"].toDouble(p.longestBreak), p.shortestBreak, 5.0);
+    p.alienGainDb = std::clamp(json["alienGainDb"].toDouble(p.alienGainDb), -60.0, 60.0);
+    return p;
+}
+
 std::vector<Interval> AutoPlace::findPhrases(const AudioBuffer& voice)
 {
     constexpr size_t Window = SampleRate / 100;

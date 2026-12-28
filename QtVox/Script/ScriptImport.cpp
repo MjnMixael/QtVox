@@ -18,14 +18,15 @@ QString tr(const char* text)
 
 } // namespace
 
-ScriptImport::Rows ScriptImport::makeRows(const QList<ScriptLine>& lines, const QStringList& vasudanWords)
+ScriptImport::Rows ScriptImport::makeRows(const QList<ScriptLine>& lines, const QList<SpeciesProfile>& species)
 {
-    const auto isVasudan = [&vasudanWords](const ScriptLine& line) {
-        for (const QString& word : vasudanWords)
-            if (!word.isEmpty() && (line.persona.contains(word, Qt::CaseInsensitive)
-                                    || line.sender.contains(word, Qt::CaseInsensitive)))
-                return true;
-        return false;
+    const auto speciesOf = [&species](const ScriptLine& line) {
+        for (const SpeciesProfile& profile : species)
+            for (const QString& word : profile.importWords)
+                if (!word.isEmpty() && (line.persona.contains(word, Qt::CaseInsensitive)
+                                        || line.sender.contains(word, Qt::CaseInsensitive)))
+                    return profile.name;
+        return QStringLiteral("Terran");
     };
 
     Rows result;
@@ -44,11 +45,11 @@ ScriptImport::Rows ScriptImport::makeRows(const QList<ScriptLine>& lines, const 
 
         if (!line.species.isEmpty()) {
             row.species = line.species;
-            for (const QString& name : Project::speciesNames())
-                if (name.compare(line.species, Qt::CaseInsensitive) == 0)
-                    row.species = name;
-        } else if (isVasudan(line)) {
-            row.species = "Vasudan";
+            for (const SpeciesProfile& profile : species)
+                if (profile.name.compare(line.species, Qt::CaseInsensitive) == 0)
+                    row.species = profile.name;
+        } else {
+            row.species = speciesOf(line);
         }
         const bool briefing = line.section == ScriptLine::Section::CommandBriefing
             || line.section == ScriptLine::Section::Briefing || line.section == ScriptLine::Section::Debriefing;
@@ -67,12 +68,6 @@ ScriptImport::Rows ScriptImport::makeRows(const QList<ScriptLine>& lines, const 
         result.rows.append(row);
     }
     return result;
-}
-
-QStringList ScriptImport::defaultVasudanWords()
-{
-    // -VP covers head animation style personas such as Ast-VP1
-    return { "Vasudan", "-VP" };
 }
 
 void ScriptImport::check(QList<ImportRow>& rows, const Project& project)

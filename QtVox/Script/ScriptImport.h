@@ -36,10 +36,8 @@ struct Rows {
     int repeats = 0;        // Entries left out for repeating an earlier file name and text
 };
 
-// vasudanWords are parts of a persona or sender that mean the speaker is Vasudan
-Rows makeRows(const QList<ScriptLine>& lines, const QStringList& vasudanWords);
-
-QStringList defaultVasudanWords();
+// The species comes from the script if it says, or else from words in the persona or sender
+Rows makeRows(const QList<ScriptLine>& lines, const QList<SpeciesProfile>& species);
 
 // Updates every row's action and note. Call after any edit.
 void check(QList<ImportRow>& rows, const Project& project);

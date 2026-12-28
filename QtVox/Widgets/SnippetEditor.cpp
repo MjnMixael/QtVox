@@ -51,8 +51,11 @@ SnippetEditor::SnippetEditor(QWidget* parent)
 
     connect(ui->filterEdit, &QLineEdit::textChanged, this, &SnippetEditor::filterLibrary);
     connect(ui->library, &QListWidget::itemClicked, this, [this](QListWidgetItem* item) {
-        if (const Snippet* snippet = m_pack ? m_pack->find(item->data(Qt::UserRole).toString()) : nullptr)
-            emit auditionRequested(snippet->audio);
+        if (const Snippet* snippet = m_pack ? m_pack->find(item->data(Qt::UserRole).toString()) : nullptr) {
+            AudioBuffer audio = snippet->audio;
+            Dsp::applyGain(audio, snippet->gainDb);
+            emit auditionRequested(audio);
+        }
     });
     connect(ui->library, &QListWidget::currentItemChanged, this, &SnippetEditor::updateButtons);
     connect(ui->addButton, &QPushButton::clicked, this, [this] { addSnippet(libraryChoice(), m_position); });

@@ -1,0 +1,581 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>SpeciesDialog</class>
+ <widget class="QDialog" name="SpeciesDialog">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>820</width>
+    <height>620</height>
+   </rect>
+  </property>
+  <property name="windowTitle">
+   <string>Species</string>
+  </property>
+  <layout class="QVBoxLayout" name="speciesLayout">
+   <item>
+    <widget class="QSplitter" name="splitter">
+     <property name="sizePolicy">
+      <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+       <horstretch>1</horstretch>
+       <verstretch>1</verstretch>
+      </sizepolicy>
+     </property>
+     <property name="orientation">
+      <enum>Qt::Horizontal</enum>
+     </property>
+     <property name="childrenCollapsible">
+      <bool>false</bool>
+     </property>
+     <widget class="QWidget" name="listPane">
+      <layout class="QVBoxLayout" name="listPaneLayout">
+       <property name="leftMargin">
+        <number>0</number>
+       </property>
+       <property name="topMargin">
+        <number>0</number>
+       </property>
+       <property name="rightMargin">
+        <number>0</number>
+       </property>
+       <property name="bottomMargin">
+        <number>0</number>
+       </property>
+       <item>
+        <widget class="QListWidget" name="speciesList">
+        </widget>
+       </item>
+       <item>
+        <layout class="QGridLayout" name="listButtons">
+         <item row="0" column="0">
+          <widget class="QPushButton" name="newButton">
+           <property name="text">
+            <string>&amp;New</string>
+           </property>
+           <property name="autoDefault">
+            <bool>false</bool>
+           </property>
+          </widget>
+         </item>
+         <item row="0" column="1">
+          <widget class="QPushButton" name="duplicateButton">
+           <property name="text">
+            <string>&amp;Duplicate</string>
+           </property>
+           <property name="autoDefault">
+            <bool>false</bool>
+           </property>
+          </widget>
+         </item>
+         <item row="1" column="0">
+          <widget class="QPushButton" name="removeButton">
+           <property name="text">
+            <string>&amp;Remove</string>
+           </property>
+           <property name="autoDefault">
+            <bool>false</bool>
+           </property>
+          </widget>
+         </item>
+         <item row="1" column="1">
+          <widget class="QPushButton" name="importButton">
+           <property name="text">
+            <string>&amp;Import...</string>
+           </property>
+           <property name="autoDefault">
+            <bool>false</bool>
+           </property>
+          </widget>
+         </item>
+         <item row="2" column="0">
+          <widget class="QPushButton" name="exportButton">
+           <property name="text">
+            <string>&amp;Export...</string>
+           </property>
+           <property name="autoDefault">
+            <bool>false</bool>
+           </property>
+          </widget>
+         </item>
+        </layout>
+       </item>
+      </layout>
+     </widget>
+     <widget class="QWidget" name="speciesPane">
+      <layout class="QVBoxLayout" name="speciesPaneLayout">
+       <property name="leftMargin">
+        <number>0</number>
+       </property>
+       <property name="topMargin">
+        <number>0</number>
+       </property>
+       <property name="rightMargin">
+        <number>0</number>
+       </property>
+       <property name="bottomMargin">
+        <number>0</number>
+       </property>
+       <item>
+        <layout class="QFormLayout" name="speciesForm">
+         <item row="0" column="0">
+          <widget class="QLabel" name="nameEditLabel">
+           <property name="text">
+            <string>Na&amp;me:</string>
+           </property>
+           <property name="buddy">
+            <cstring>nameEdit</cstring>
+           </property>
+          </widget>
+         </item>
+         <item row="0" column="1">
+          <widget class="QLineEdit" name="nameEdit">
+          </widget>
+         </item>
+         <item row="1" column="0">
+          <widget class="QLabel" name="wordsEditLabel">
+           <property name="text">
+            <string>Script &amp;words:</string>
+           </property>
+           <property name="buddy">
+            <cstring>wordsEdit</cstring>
+           </property>
+          </widget>
+         </item>
+         <item row="1" column="1">
+          <widget class="QLineEdit" name="wordsEdit">
+           <property name="toolTip">
+            <string>When a script is imported, a speaker with one of these in its name is this species. Separate them with commas.</string>
+           </property>
+          </widget>
+         </item>
+        </layout>
+       </item>
+       <item>
+        <widget class="QTabWidget" name="tabs">
+         <widget class="QWidget" name="soundTab">
+          <attribute name="title">
+           <string>Sound</string>
+          </attribute>
+          <layout class="QVBoxLayout" name="soundLayout">
+           <item>
+            <layout class="QGridLayout" name="soundGrid">
+             <item row="0" column="1">
+              <widget class="QLabel" name="radioLabel">
+               <property name="text">
+                <string>Radio</string>
+               </property>
+              </widget>
+             </item>
+             <item row="0" column="2">
+              <widget class="QLabel" name="standardLabel">
+               <property name="text">
+                <string>Standard</string>
+               </property>
+              </widget>
+             </item>
+             <item row="1" column="0">
+              <widget class="QLabel" name="mixLabel">
+               <property name="text">
+                <string>Whole line:</string>
+               </property>
+              </widget>
+             </item>
+             <item row="1" column="1">
+              <widget class="QComboBox" name="mixRadio">
+              </widget>
+             </item>
+             <item row="1" column="2">
+              <widget class="QComboBox" name="mixStandard">
+              </widget>
+             </item>
+             <item row="2" column="0">
+              <widget class="QLabel" name="voiceLabel">
+               <property name="text">
+                <string>Voice alone:</string>
+               </property>
+              </widget>
+             </item>
+             <item row="2" column="1">
+              <widget class="QComboBox" name="voiceRadio">
+              </widget>
+             </item>
+             <item row="2" column="2">
+              <widget class="QComboBox" name="voiceStandard">
+              </widget>
+             </item>
+             <item row="3" column="0">
+              <widget class="QLabel" name="snippetsLabel">
+               <property name="text">
+                <string>Snippets alone:</string>
+               </property>
+              </widget>
+             </item>
+             <item row="3" column="1">
+              <widget class="QComboBox" name="snippetsRadio">
+              </widget>
+             </item>
+             <item row="3" column="2">
+              <widget class="QComboBox" name="snippetsStandard">
+              </widget>
+             </item>
+            </layout>
+           </item>
+           <item>
+            <widget class="QLabel" name="soundNote">
+             <property name="text">
+              <string>These are presets. Change them in Tools &gt; Presets.</string>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QPushButton" name="resetButton">
+             <property name="text">
+              <string>Restore &amp;Defaults</string>
+             </property>
+             <property name="toolTip">
+              <string>Put this built-in species back the way it came</string>
+             </property>
+             <property name="autoDefault">
+              <bool>false</bool>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <spacer name="soundSpacer">
+             <property name="orientation">
+              <enum>Qt::Vertical</enum>
+             </property>
+             <property name="sizeHint" stdset="0">
+              <size>
+               <width>20</width>
+               <height>0</height>
+              </size>
+             </property>
+            </spacer>
+           </item>
+          </layout>
+         </widget>
+         <widget class="QWidget" name="alienTab">
+          <attribute name="title">
+           <string>Alien Speech</string>
+          </attribute>
+          <layout class="QVBoxLayout" name="alienLayout">
+           <item>
+            <widget class="QCheckBox" name="alienCheck">
+             <property name="text">
+              <string>Lay &amp;alien speech under the voice</string>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QWidget" name="alienBody">
+             <layout class="QVBoxLayout" name="alienBodyLayout">
+              <item>
+               <widget class="QLabel" name="packLabel">
+                <property name="text">
+                 <string>Snippet &amp;packs (folders of short clips):</string>
+                </property>
+                <property name="buddy">
+                 <cstring>packList</cstring>
+                </property>
+               </widget>
+              </item>
+              <item>
+               <widget class="QListWidget" name="packList">
+                <property name="maximumSize">
+                 <size>
+                  <width>16777215</width>
+                  <height>100</height>
+                 </size>
+                </property>
+               </widget>
+              </item>
+              <item>
+               <layout class="QHBoxLayout" name="packButtons">
+                <item>
+                 <widget class="QPushButton" name="addPackButton">
+                  <property name="text">
+                   <string>Add &amp;Folder...</string>
+                  </property>
+                  <property name="autoDefault">
+                   <bool>false</bool>
+                  </property>
+                 </widget>
+                </item>
+                <item>
+                 <widget class="QPushButton" name="addBuiltInButton">
+                  <property name="text">
+                   <string>Add &amp;Vasudan Pack</string>
+                  </property>
+                  <property name="autoDefault">
+                   <bool>false</bool>
+                  </property>
+                 </widget>
+                </item>
+                <item>
+                 <widget class="QPushButton" name="removePackButton">
+                  <property name="text">
+                   <string>Remove Pac&amp;k</string>
+                  </property>
+                  <property name="autoDefault">
+                   <bool>false</bool>
+                  </property>
+                 </widget>
+                </item>
+                <item>
+                 <spacer name="packSpacer">
+                  <property name="orientation">
+                   <enum>Qt::Horizontal</enum>
+                  </property>
+                  <property name="sizeHint" stdset="0">
+                   <size>
+                    <width>20</width>
+                    <height>20</height>
+                   </size>
+                  </property>
+                 </spacer>
+                </item>
+               </layout>
+              </item>
+              <item>
+               <layout class="QFormLayout" name="timingForm">
+                <item row="0" column="0">
+                 <widget class="QLabel" name="leadSpinLabel">
+                  <property name="text">
+                   <string>&amp;Lead:</string>
+                  </property>
+                  <property name="buddy">
+                   <cstring>leadSpin</cstring>
+                  </property>
+                 </widget>
+                </item>
+                <item row="0" column="1">
+                 <widget class="QDoubleSpinBox" name="leadSpin">
+                  <property name="toolTip">
+                   <string>How long the alien speaks before the translator starts</string>
+                  </property>
+                  <property name="suffix">
+                   <string> s</string>
+                  </property>
+                  <property name="minimum">
+                   <double>0</double>
+                  </property>
+                  <property name="maximum">
+                   <double>5</double>
+                  </property>
+                  <property name="singleStep">
+                   <double>0.05</double>
+                  </property>
+                 </widget>
+                </item>
+                <item row="1" column="0">
+                 <widget class="QLabel" name="earlyEndSpinLabel">
+                  <property name="text">
+                   <string>&amp;Early end:</string>
+                  </property>
+                  <property name="buddy">
+                   <cstring>earlyEndSpin</cstring>
+                  </property>
+                 </widget>
+                </item>
+                <item row="1" column="1">
+                 <widget class="QDoubleSpinBox" name="earlyEndSpin">
+                  <property name="toolTip">
+                   <string>How long the translator carries on alone at the end</string>
+                  </property>
+                  <property name="suffix">
+                   <string> s</string>
+                  </property>
+                  <property name="minimum">
+                   <double>0</double>
+                  </property>
+                  <property name="maximum">
+                   <double>5</double>
+                  </property>
+                  <property name="singleStep">
+                   <double>0.05</double>
+                  </property>
+                 </widget>
+                </item>
+                <item row="2" column="0">
+                 <widget class="QLabel" name="shortBreakSpinLabel">
+                  <property name="text">
+                   <string>S&amp;hortest break:</string>
+                  </property>
+                  <property name="buddy">
+                   <cstring>shortBreakSpin</cstring>
+                  </property>
+                 </widget>
+                </item>
+                <item row="2" column="1">
+                 <widget class="QDoubleSpinBox" name="shortBreakSpin">
+                  <property name="toolTip">
+                   <string>Between snippets. Less than zero overlaps them.</string>
+                  </property>
+                  <property name="suffix">
+                   <string> s</string>
+                  </property>
+                  <property name="minimum">
+                   <double>-1</double>
+                  </property>
+                  <property name="maximum">
+                   <double>5</double>
+                  </property>
+                  <property name="singleStep">
+                   <double>0.05</double>
+                  </property>
+                 </widget>
+                </item>
+                <item row="3" column="0">
+                 <widget class="QLabel" name="longBreakSpinLabel">
+                  <property name="text">
+                   <string>L&amp;ongest break:</string>
+                  </property>
+                  <property name="buddy">
+                   <cstring>longBreakSpin</cstring>
+                  </property>
+                 </widget>
+                </item>
+                <item row="3" column="1">
+                 <widget class="QDoubleSpinBox" name="longBreakSpin">
+                  <property name="toolTip">
+                   <string>Between snippets</string>
+                  </property>
+                  <property name="suffix">
+                   <string> s</string>
+                  </property>
+                  <property name="minimum">
+                   <double>-1</double>
+                  </property>
+                  <property name="maximum">
+                   <double>5</double>
+                  </property>
+                  <property name="singleStep">
+                   <double>0.05</double>
+                  </property>
+                 </widget>
+                </item>
+                <item row="4" column="0">
+                 <widget class="QLabel" name="balanceSpinLabel">
+                  <property name="text">
+                   <string>&amp;Volume:</string>
+                  </property>
+                  <property name="buddy">
+                   <cstring>balanceSpin</cstring>
+                  </property>
+                 </widget>
+                </item>
+                <item row="4" column="1">
+                 <widget class="QDoubleSpinBox" name="balanceSpin">
+                  <property name="toolTip">
+                   <string>Volume of the alien against the translator</string>
+                  </property>
+                  <property name="suffix">
+                   <string> dB</string>
+                  </property>
+                  <property name="minimum">
+                   <double>-60</double>
+                  </property>
+                  <property name="maximum">
+                   <double>60</double>
+                  </property>
+                  <property name="singleStep">
+                   <double>0.5</double>
+                  </property>
+                 </widget>
+                </item>
+               </layout>
+              </item>
+              <item>
+               <widget class="QLabel" name="timingNote">
+                <property name="text">
+                 <string>Timing applies to lines filled or rerolled from now on.</string>
+                </property>
+               </widget>
+              </item>
+             </layout>
+            </widget>
+           </item>
+           <item>
+            <spacer name="alienSpacer">
+             <property name="orientation">
+              <enum>Qt::Vertical</enum>
+             </property>
+             <property name="sizeHint" stdset="0">
+              <size>
+               <width>20</width>
+               <height>0</height>
+              </size>
+             </property>
+            </spacer>
+           </item>
+          </layout>
+         </widget>
+         <widget class="QWidget" name="snippetTab">
+          <attribute name="title">
+           <string>Snippets</string>
+          </attribute>
+          <layout class="QVBoxLayout" name="snippetLayout">
+           <item>
+            <widget class="QLineEdit" name="filterEdit">
+             <property name="placeholderText">
+              <string>Filter snippets</string>
+             </property>
+             <property name="clearButtonEnabled">
+              <bool>true</bool>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QTableWidget" name="snippetTable">
+             <property name="selectionBehavior">
+              <enum>QAbstractItemView::SelectRows</enum>
+             </property>
+             <property name="selectionMode">
+              <enum>QAbstractItemView::SingleSelection</enum>
+             </property>
+             <column>
+              <property name="text">
+               <string>Snippet</string>
+              </property>
+             </column>
+             <column>
+              <property name="text">
+               <string>Length (s)</string>
+              </property>
+             </column>
+             <column>
+              <property name="text">
+               <string>Volume (dB)</string>
+              </property>
+             </column>
+            </widget>
+           </item>
+           <item>
+            <widget class="QLabel" name="snippetNote">
+             <property name="wordWrap">
+              <bool>true</bool>
+             </property>
+            </widget>
+           </item>
+          </layout>
+         </widget>
+        </widget>
+       </item>
+      </layout>
+     </widget>
+    </widget>
+   </item>
+   <item>
+    <widget class="QDialogButtonBox" name="buttonBox">
+     <property name="standardButtons">
+      <set>QDialogButtonBox::Cancel|QDialogButtonBox::Ok</set>
+     </property>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

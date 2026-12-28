@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QAbstractTableModel>
+#include <QHash>
 #include <QList>
 #include <QStringList>
 
@@ -39,6 +40,9 @@ public:
     // Adds and updates the included rows. Existing lines keep everything but their text.
     void importRows(const QList<ImportRow>& rows);
     void applyResult(const ExportResult& result);
+
+    // Old names to new ones
+    void renameSpecies(const QHash<QString, QString>& names);
 
     // -1 if the line is gone
     int rowOf(quint64 lineId) const;

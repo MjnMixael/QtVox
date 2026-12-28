@@ -22,7 +22,7 @@ struct LineRender {
     bool filled = false;
 
     // Safe on any thread. On failure, keeps whatever was ready before it.
-    static bool render(const Line& line, const PlacementSettings& settings, LineRender& result, QString* error = nullptr);
+    static bool render(const Line& line, const LineSound& sound, LineRender& result, QString* error = nullptr);
 };
 
 // Edits to a line's alien track. All of them need the line's original audio.

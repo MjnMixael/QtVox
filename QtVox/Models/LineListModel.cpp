@@ -168,6 +168,13 @@ void LineListModel::applyResult(const ExportResult& result)
     updateRow(row);
 }
 
+void LineListModel::renameSpecies(const QHash<QString, QString>& names)
+{
+    for (Line& line : m_project->lines)
+        line.species = names.value(line.species, line.species);
+    refreshStatus();
+}
+
 int LineListModel::rowOf(quint64 lineId) const
 {
     const auto line = std::find_if(m_project->lines.begin(), m_project->lines.end(),
@@ -215,7 +222,7 @@ QVariant LineListModel::data(const QModelIndex& index, int role) const
         if (index.column() == TreatmentColumn)
             return QStringList{ treatmentName(Treatment::Radio), treatmentName(Treatment::Standard) };
         if (index.column() == Species) {
-            return Project::speciesNames();
+            return m_project->sounds.speciesNames();
         }
         return QVariant();
     }

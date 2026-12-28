@@ -63,7 +63,7 @@ A table opens before anything is generated:
 - Filename and text are always visible and editable. Filter and bulk edit the rest.
 - Warnings: missing or duplicate filename, `none.wav` and `emptymsg.wav` placeholders (both mean no voice to the engine), empty text. A repeat with the same filename and text is left out and counted.
 - Treatment comes from the section: Messages are Radio, the others are Standard.
-- Species comes from words to look for in the sender or persona. The default is `Vasudan, -VP`, because BtA personas look like `Ast-VP1`. Most BtA messages have no persona, so expect to set some by hand. Unmatched lines are Terran and easy to filter.
+- Species comes from words to look for in the sender or persona. Each species has its own words, set in Tools > Species. Vasudan starts with `Vasudan, -VP`, because BtA personas look like `Ast-VP1`. Most BtA messages have no persona, so expect to set some by hand. Unmatched lines are Terran and easy to filter.
 - Importing an updated script matches lines by filename, keeps finished work, and marks lines whose text changed.
 
 ### Text cleanup for TTS
@@ -136,7 +136,7 @@ In finished lines the English starts about 0.15 s after the Vasudan (0.1 to 0.3 
 
 ### Controls
 
-- Lead time, early end, shortest and longest break, and Vasudan volume, in Project Settings. Longer breaks make it less dense.
+- Lead time, early end, shortest and longest break, and Vasudan volume, for each species in Tools > Species. Longer breaks make it less dense.
 - **Reroll line**, **reroll phrase**, **reroll snippet**.
 - Every placement is saved, so a line reopens and re-exports the same way.
 
@@ -146,7 +146,7 @@ In finished lines the English starts about 0.15 s after the Vasudan (0.1 to 0.3 
 - Drag snippets to move them, drag from the library to add, delete, swap, and adjust volume.
 - Lock a snippet so rerolls leave it alone.
 - Undo and redo for all of it.
-- Snippet library with search, click to hear. An "exclude from auto-fill" mark comes with the pack editor in phase 7.
+- Snippet library with search, click to hear. Tools > Species sets which snippets fill lines, and their volume.
 
 ### Snippets
 
@@ -188,12 +188,12 @@ The Vegas chain is on the first track of the reference `VoiceMessages.veg`. The 
 - Whole lines made by QtVox are about 2 dB quieter on average than finished ones and about 5 dB weaker below 200 Hz. The other bands are within about 2.5 dB. **Needs tuning by ear.**
 - Standard normalizes to +3.5, which the old macro did not do. Only two finished briefings are Vasudan (`bta2_d1_01_cb02`, `cb03`: -19.1 and -19.3 LUFS); QtVox lines measured -19.3 (median of 25).
 
-### Limiter (later)
+### Limiter
 
 - An optional stage, off in the built-in presets so BtA lines still match. Mods can turn it on, or duplicate a BtA preset and add it.
-- Holds peaks under a ceiling (default -1 dB) with a few milliseconds of look-ahead, so loud lines stay loud without the game clipping them. Settings: ceiling and release time.
+- Holds peaks under a ceiling (default -1 dB) with 5 ms of look-ahead, so loud lines stay loud without the game clipping them. Settings: ceiling and release time.
 - Goes after normalize and before the clips stage, so it does not change the beeps.
-- Show a line's peak level in the app, with a mark when it will clip in game, so people can tell when they want it.
+- The preview shows a line's peak level and says when it will clip in game, so people can tell when they want it.
 
 ### Trim and loudness
 
@@ -250,7 +250,13 @@ Proposed to match QtVP: Qt 6.8.3, CMake, C++17, GPL v3, Windows and Linux, `.ui`
 - `Speech` in `QtVoxCore` has `SpokenText` (cleanup and pronunciations), `PiperEngine`, `VoiceLibrary` (installed voices and the download list), and `LineSpeech` (plans and generates lines). Speech goes in a `speech` folder beside the project, and a file that is not the line's own speech is never overwritten.
 - A generated line stores a key of its words and voice, which is how "speech out of date" is found. Speech is set to -23.5 dB, the middle of the raw takes (less if it would peak over -1 dB), because the radio distortion depends on level.
 - Cleanup was run on the text of all 5,791 real mission lines; 291 had something to flag.
-- Species, beeps, presets, and the snippet pack are built in until phase 7.
+- Phase 7 is done on Windows but the user has not tried it. A project's presets and species are in `SoundSetup`; `Project::soundFor` looks up everything for one line as a `LineSound`, which is what render and export jobs carry.
+- Species name their presets. A project saves its own presets, and only species that differ from the built-in ones. Terran and Vasudan can be changed and restored, but not renamed or removed.
+- The static layer is the "Background sound" stage: any file, looped. `Static.wav` does not ship, because only the beeps and snippets were confirmed for redistribution.
+- `SoundBundle` writes `.qtvoxspecies` and `.qtvoxpreset` files (one CBOR format) with the audio inside. Importing never replaces anything, unpacks into `sounds` beside the project, and refuses names that lead elsewhere or are not audio.
+- A species' snippet choices are saved in the project. `pack.json` in a pack folder is read but never written.
+- A snippet file replaced by one of the same name does not mark lines as changed since export; replaced beeps do.
+- Not built yet, from Configuration: export sample rate and subfolder rules.
 
 ## Phases
 
@@ -260,7 +266,7 @@ Proposed to match QtVP: Qt 6.8.3, CMake, C++17, GPL v3, Windows and Linux, `.ui`
 4. **Script import.** FRED scripts, CSV, review table, matching recordings.
 5. **Vasudan.** Ring modulation and effect chains, snippet library, auto-placement, then the timeline editor. Compare with finished Vasudan lines.
 6. **TTS.** Voice audition first, then integration, text cleanup, and pronunciation list.
-7. **Configuration UI.** Preset, species profile, and snippet pack editors, import and export. Add the optional limiter stage here. The data model exists from phase 2.
+7. **Configuration UI.** Preset, species profile, and snippet pack editors, import and export. Includes the optional limiter stage.
 8. **Polish and release.**
 
 ## Open questions

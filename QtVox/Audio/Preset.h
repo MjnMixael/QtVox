@@ -35,6 +35,18 @@ struct NormalizeStage {
     double gainDb = 5.0;
 };
 
+// Goes after normalizing and before the clips, so the beeps are left alone
+struct LimiterStage {
+    double ceilingDb = -1.0;
+    double releaseMs = 100.0;
+};
+
+// Static or other noise, repeated for as long as the line lasts. An empty path means none.
+struct BackgroundStage {
+    QString path;
+    double gainDb = 0.0;
+};
+
 // Beeps. An empty path means none; ":/Clips/..." is built in.
 struct ClipsStage {
     QString introPath;
@@ -44,8 +56,12 @@ struct ClipsStage {
 };
 
 struct Stage {
-    std::variant<EqStage, DistortionStage, GainStage, RingModulationStage, TrimStage, NormalizeStage, ClipsStage> settings;
+    std::variant<EqStage, DistortionStage, GainStage, RingModulationStage, TrimStage, NormalizeStage, LimiterStage,
+        BackgroundStage, ClipsStage> settings;
     bool enabled = true;
+
+    // The sound files it uses, some of which may be empty or built in
+    QList<QString*> soundPaths();
 };
 
 // A complete treatment for a line: stages run in order

@@ -67,6 +67,14 @@ QJsonObject stageToJson(const Stage& stage)
         } else if constexpr (std::is_same_v<T, NormalizeStage>) {
             json["type"] = "normalize";
             json["gainDb"] = s.gainDb;
+        } else if constexpr (std::is_same_v<T, LimiterStage>) {
+            json["type"] = "limiter";
+            json["ceilingDb"] = s.ceilingDb;
+            json["releaseMs"] = s.releaseMs;
+        } else if constexpr (std::is_same_v<T, BackgroundStage>) {
+            json["type"] = "background";
+            json["sound"] = s.path;
+            json["gainDb"] = s.gainDb;
         } else {
             json["type"] = "clips";
             json["intro"] = s.introPath;
@@ -77,6 +85,12 @@ QJsonObject stageToJson(const Stage& stage)
     }, stage.settings);
     json["enabled"] = stage.enabled;
     return json;
+}
+
+// Presets come from other people, and some values would break the math
+double number(const QJsonValue& value, double fallback, double low, double high)
+{
+    return std::clamp(value.toDouble(fallback), low, high);
 }
 
 bool stageFromJson(const QJsonObject& json, Stage& stage, QString* error)
@@ -93,29 +107,34 @@ bool stageFromJson(const QJsonObject& json, Stage& stage, QString* error)
                 [&b](const auto& t) { return b["type"].toString() == QLatin1String(t.name); });
             if (known == std::end(BandTypes))
                 return fail(error, tr("Unknown EQ band type \"%1\".").arg(b["type"].toString()));
-            eq.bands.push_back({ known->type, b["frequency"].toDouble(1000.0), b["gainDb"].toDouble(),
-                b["width"].toDouble(1.0) });
+            eq.bands.push_back({ known->type, number(b["frequency"], 1000.0, 10.0, 20000.0),
+                number(b["gainDb"], 0.0, -60.0, 60.0), number(b["width"], 1.0, 0.05, 10.0) });
         }
         stage.settings = eq;
     } else if (type == "distortion") {
         DistortionStage distortion;
         const QJsonArray points = json["points"].toArray();
         for (const QJsonValue& value : points)
-            distortion.points.push_back({ value["inDb"].toDouble(), value["outDb"].toDouble() });
+            distortion.points.push_back({ number(value["inDb"], 0.0, -120.0, 40.0), number(value["outDb"], 0.0, -120.0, 40.0) });
         std::stable_sort(distortion.points.begin(), distortion.points.end(),
             [](const CurvePoint& a, const CurvePoint& b) { return a.inDb < b.inDb; });
         stage.settings = distortion;
     } else if (type == "gain") {
-        stage.settings = GainStage{ json["gainDb"].toDouble() };
+        stage.settings = GainStage{ number(json["gainDb"], 0.0, -60.0, 60.0) };
     } else if (type == "ringModulation") {
-        stage.settings = RingModulationStage{ json["frequency"].toDouble(105.0), json["amplitude"].toDouble(0.8) };
+        stage.settings = RingModulationStage{ number(json["frequency"], 105.0, 1.0, 20000.0),
+            number(json["amplitude"], 0.8, 0.0, 10.0) };
     } else if (type == "trim") {
-        stage.settings = TrimStage{ json["thresholdDb"].toDouble(-48.0) };
+        stage.settings = TrimStage{ number(json["thresholdDb"], -48.0, -120.0, 0.0) };
     } else if (type == "normalize") {
-        stage.settings = NormalizeStage{ json["gainDb"].toDouble(5.0) };
+        stage.settings = NormalizeStage{ number(json["gainDb"], 5.0, -60.0, 60.0) };
+    } else if (type == "limiter") {
+        stage.settings = LimiterStage{ number(json["ceilingDb"], -1.0, -40.0, 0.0), number(json["releaseMs"], 100.0, 1.0, 5000.0) };
+    } else if (type == "background") {
+        stage.settings = BackgroundStage{ json["sound"].toString(), number(json["gainDb"], 0.0, -60.0, 60.0) };
     } else if (type == "clips") {
-        stage.settings = ClipsStage{ json["intro"].toString(), json["introGainDb"].toDouble(),
-            json["outro"].toString(), json["outroGainDb"].toDouble() };
+        stage.settings = ClipsStage{ json["intro"].toString(), number(json["introGainDb"], 0.0, -60.0, 60.0),
+            json["outro"].toString(), number(json["outroGainDb"], 0.0, -60.0, 60.0) };
     } else {
         return fail(error, tr("Unknown stage type \"%1\".").arg(type));
     }
@@ -155,6 +174,15 @@ bool runStage(const Stage& stage, AudioBuffer& buffer, QString* error)
             if (loudness < -90.0)
                 return fail(error, tr("The line is too quiet to normalize."));
             Dsp::applyGain(buffer, Dsp::ReplayGainReferenceDb + s.gainDb - loudness);
+        } else if constexpr (std::is_same_v<T, LimiterStage>) {
+            Dsp::applyLimiter(buffer, s.ceilingDb, s.releaseMs);
+        } else if constexpr (std::is_same_v<T, BackgroundStage>) {
+            AudioBuffer sound;
+            if (!loadClip(s.path, s.gainDb, sound, error))
+                return false;
+            if (!sound.empty())
+                for (size_t i = 0; i < buffer.size(); ++i)
+                    buffer[i] += sound[i % sound.size()];
         } else {
             AudioBuffer intro, outro;
             if (!loadClip(s.introPath, s.introGainDb, intro, error)
@@ -168,6 +196,15 @@ bool runStage(const Stage& stage, AudioBuffer& buffer, QString* error)
 }
 
 } // namespace
+
+QList<QString*> Stage::soundPaths()
+{
+    if (auto* clips = std::get_if<ClipsStage>(&settings))
+        return { &clips->introPath, &clips->outroPath };
+    if (auto* background = std::get_if<BackgroundStage>(&settings))
+        return { &background->path };
+    return {};
+}
 
 QJsonObject Preset::toJson() const
 {

@@ -34,34 +34,32 @@ void mixInto(AudioBuffer& mix, const AudioBuffer& audio, double start, double ga
 
 } // namespace
 
-bool LineRender::render(const Line& line, const PlacementSettings& settings, LineRender& result, QString* error)
+bool LineRender::render(const Line& line, const LineSound& sound, LineRender& result, QString* error)
 {
     result.line = line;
     if (!AudioFile::load(line.audioPath, result.original, error))
         return false;
 
-    const SpeciesProfile* profile = Project::profileFor(line);
-    if (!profile)
-        return fail(error, tr("QtVox does not know the species \"%1\".").arg(line.species));
-    const SpeciesTreatment& treatment = profile->treatment(line.treatment);
+    if (!sound.problem.isEmpty())
+        return fail(error, sound.problem);
 
     AudioBuffer voice = result.original;
-    if (!profile->hasAlienTrack()) {
-        if (!treatment.mix.process(voice, error))
+    if (!sound.hasAlienTrack) {
+        if (!sound.mix.process(voice, error))
             return false;
         result.processed = std::move(voice);
         return true;
     }
 
-    result.pack = SnippetPack::get(profile->snippetFolder, error);
+    result.pack = SnippetPack::get(sound.packs, sound.snippetSettings, error);
     if (!result.pack)
         return false;
     if (result.line.snippets.empty() && !result.line.snippetsEdited) {
-        AlienTrack::rerollLine(result.line, result.original, *result.pack, settings);
+        AlienTrack::rerollLine(result.line, result.original, *result.pack, sound.placement);
         result.filled = true;
     }
 
-    if (!treatment.voice.process(voice, error))
+    if (!sound.voice.process(voice, error))
         return false;
     AudioBuffer mix;
     mixInto(mix, voice, result.line.voiceStart, 0.0);
@@ -70,12 +68,12 @@ bool LineRender::render(const Line& line, const PlacementSettings& settings, Lin
         if (!snippet)
             return fail(error, tr("The snippet \"%1\" is not in the pack.").arg(placement.snippet));
         AudioBuffer audio = snippet->audio;
-        if (!treatment.snippets.process(audio, error))
+        if (!sound.snippets.process(audio, error))
             return false;
-        mixInto(mix, audio, placement.start, placement.gainDb + settings.alienGainDb);
+        mixInto(mix, audio, placement.start, placement.gainDb + snippet->gainDb + sound.placement.alienGainDb);
     }
-    result.mixOffset = treatment.mix.timeShift(mix);
-    if (!treatment.mix.process(mix, error))
+    result.mixOffset = sound.mix.timeShift(mix);
+    if (!sound.mix.process(mix, error))
         return false;
     result.processed = std::move(mix);
     return true;
