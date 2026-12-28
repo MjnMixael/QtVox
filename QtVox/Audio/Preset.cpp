@@ -4,6 +4,7 @@
 #include <QJsonArray>
 
 #include <algorithm>
+#include <cmath>
 #include <type_traits>
 
 #include "Audio/AudioFile.h"
@@ -53,6 +54,13 @@ QJsonObject stageToJson(const Stage& stage)
             for (const CurvePoint& point : s.points)
                 points.append(QJsonObject{ { "inDb", point.inDb }, { "outDb", point.outDb } });
             json["points"] = points;
+        } else if constexpr (std::is_same_v<T, GainStage>) {
+            json["type"] = "gain";
+            json["gainDb"] = s.gainDb;
+        } else if constexpr (std::is_same_v<T, RingModulationStage>) {
+            json["type"] = "ringModulation";
+            json["frequency"] = s.frequency;
+            json["amplitude"] = s.amplitude;
         } else if constexpr (std::is_same_v<T, TrimStage>) {
             json["type"] = "trim";
             json["thresholdDb"] = s.thresholdDb;
@@ -97,6 +105,10 @@ bool stageFromJson(const QJsonObject& json, Stage& stage, QString* error)
         std::stable_sort(distortion.points.begin(), distortion.points.end(),
             [](const CurvePoint& a, const CurvePoint& b) { return a.inDb < b.inDb; });
         stage.settings = distortion;
+    } else if (type == "gain") {
+        stage.settings = GainStage{ json["gainDb"].toDouble() };
+    } else if (type == "ringModulation") {
+        stage.settings = RingModulationStage{ json["frequency"].toDouble(105.0), json["amplitude"].toDouble(0.8) };
     } else if (type == "trim") {
         stage.settings = TrimStage{ json["thresholdDb"].toDouble(-48.0) };
     } else if (type == "normalize") {
@@ -129,6 +141,10 @@ bool runStage(const Stage& stage, AudioBuffer& buffer, QString* error)
                 Dsp::applyEq(buffer, band);
         } else if constexpr (std::is_same_v<T, DistortionStage>) {
             Dsp::applyCurve(buffer, s.points);
+        } else if constexpr (std::is_same_v<T, GainStage>) {
+            Dsp::applyGain(buffer, s.gainDb);
+        } else if constexpr (std::is_same_v<T, RingModulationStage>) {
+            Dsp::applyRingModulation(buffer, s.frequency, s.amplitude);
         } else if constexpr (std::is_same_v<T, TrimStage>) {
             Dsp::trimSilence(buffer, s.thresholdDb);
             if (buffer.empty())
@@ -203,9 +219,93 @@ Preset Preset::terranStandard()
     } };
 }
 
+// There is no raw take of any finished Vasudan line. The settings start from the Vegas
+// project and are fitted to the tone and level of the English at the ends of finished
+// lines, where it is heard alone. The last curve stands in for an effect whose formula is
+// not known.
+Preset Preset::vasudanRadioVoice()
+{
+    using Band = EqBand::Type;
+    return { "Vasudan Radio: Voice", {
+        { NormalizeStage{ 5.0 } },
+        { EqStage{ { { Band::Peak, 1090.0, 3.41, 1.6 } } } },
+        { DistortionStage{ { { -84.0, -84.0 }, { -68.7, -56.8 }, { -34.6, -45.0 }, { -14.4, -30.8 }, { 0.0, 0.0 } } } },
+        { EqStage{ { { Band::Peak, 1779.4, 14.54, 1.81 }, { Band::Peak, 4300.0, 6.21, 1.7 } } } },
+        { DistortionStage{ { { -60.0, -48.0 }, { -40.0, -28.0 }, { -20.0, -10.4 }, { 0.0, -4.0 } } } },
+        { GainStage{ 0.9 } },
+    } };
+}
+
+// Fitted to the starts of finished lines, where the snippet is heard alone
+Preset Preset::vasudanRadioSnippets()
+{
+    using Band = EqBand::Type;
+    return { "Vasudan Radio: Snippets", {
+        { EqStage{ {
+            { Band::LowShelf, 63.8, -34.1, 1.0 },
+            { Band::Peak, 1518.0, 5.0, 0.82 },
+            { Band::Peak, 3361.3, 6.48, 2.45 },
+        } } },
+        { DistortionStage{ { { -60.0, -72.0 }, { -45.3, -52.0 }, { -30.0, -33.86 }, { -18.0, -20.55 }, { 0.0, -7.4 } } } },
+        { GainStage{ 3.2 } },
+    } };
+}
+
+Preset Preset::vasudanRadioMix()
+{
+    return { "Vasudan Radio: Mix", {
+        { TrimStage{ -48.0 } },
+        { RingModulationStage{ 105.0, 0.8 } },
+        { NormalizeStage{ 15.0 } },
+        { ClipsStage{ ":/Clips/MsgIntro.wav", 0.0, ":/Clips/MsgOutro.wav", 0.0 } },
+    } };
+}
+
+Preset Preset::vasudanStandardVoice()
+{
+    return { "Vasudan Standard: Voice", { { NormalizeStage{ 5.0 } } } };
+}
+
+Preset Preset::vasudanStandardSnippets()
+{
+    return { "Vasudan Standard: Snippets", { { GainStage{ 0.0 } } } };
+}
+
+// The macro leaves the level alone, which only works while every voice comes from the
+// same place. This level is what BtA's two finished Vasudan briefings came out at.
+Preset Preset::vasudanStandardMix()
+{
+    return { "Vasudan Standard: Mix", {
+        { TrimStage{ -48.0 } },
+        { RingModulationStage{ 105.0, 0.8 } },
+        { NormalizeStage{ 3.5 } },
+    } };
+}
+
 QList<Preset> Preset::builtIns()
 {
-    return { terranRadio(), terranStandard() };
+    return { terranRadio(), terranStandard(), vasudanRadioVoice(), vasudanRadioSnippets(), vasudanRadioMix(),
+        vasudanStandardVoice(), vasudanStandardSnippets(), vasudanStandardMix() };
+}
+
+double Preset::timeShift(const AudioBuffer& buffer) const
+{
+    double shift = 0;
+    for (const Stage& stage : stages) {
+        if (!stage.enabled)
+            continue;
+        if (const auto* trim = std::get_if<TrimStage>(&stage.settings)) {
+            const double threshold = Dsp::fromDb(trim->thresholdDb);
+            const auto first = std::find_if(buffer.begin(), buffer.end(),
+                [threshold](float v) { return std::abs(double(v)) > threshold; });
+            shift -= double(first - buffer.begin()) / SampleRate;
+        } else if (const auto* clips = std::get_if<ClipsStage>(&stage.settings)) {
+            AudioBuffer intro;
+            if (loadClip(clips->introPath, 0.0, intro, nullptr))
+                shift += double(intro.size()) / SampleRate;
+        }
+    }
+    return shift;
 }
 
 bool Preset::process(AudioBuffer& buffer, QString* error) const

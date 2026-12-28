@@ -7,12 +7,10 @@
 
 // Everything needed to export one line, so it can run on another thread
 struct ExportJob {
-    quint64 lineId = 0;
-    QString audioPath;
+    Line line;
     QString outputPath;
-    QString key;
-    Preset preset;
     ExportSettings settings;
+    PlacementSettings placement;
 };
 
 struct ExportResult {
@@ -22,6 +20,11 @@ struct ExportResult {
     Outcome outcome = Outcome::Cancelled;
     QString key;
     QString error;
+
+    // Set when the line's alien track was empty and got filled
+    bool filled = false;
+    std::vector<SnippetPlacement> snippets;
+    double voiceStart = 0.0;
 };
 
 namespace LineExport {

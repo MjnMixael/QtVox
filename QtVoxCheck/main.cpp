@@ -1,6 +1,8 @@
 // Developer check, not shipped. Processes raw takes and compares them with finished
 // lines of the same name:
 //   QtVoxCheck <raw folder> <finished folder> [output folder]
+// or exports every line of a project, without saving it:
+//   QtVoxCheck --export <project>
 
 #include <QCoreApplication>
 #include <QDir>
@@ -14,6 +16,7 @@
 
 #include "Audio/AudioFile.h"
 #include "Audio/Preset.h"
+#include "Project/LineExport.h"
 
 namespace {
 
@@ -80,11 +83,45 @@ double bestCorrelation(const AudioBuffer& a, const AudioBuffer& b)
 
 } // namespace
 
+static int exportProject(const QString& path, QTextStream& out)
+{
+    Project project;
+    QString error;
+    if (!project.load(path, &error)) {
+        out << error << "\n";
+        return 2;
+    }
+    if (!QDir().mkpath(project.exportSettings.folder)) {
+        out << "Cannot create " << project.exportSettings.folder << "\n";
+        return 2;
+    }
+    int failed = 0;
+    QList<int> rows;
+    for (int i = 0; i < int(project.lines.size()); ++i)
+        rows.append(i);
+    const LineExport::Plan plan = LineExport::plan(project, rows, LineExport::Existing::Replace);
+    for (const ExportResult& failure : plan.failures) {
+        out << failure.error << "\n";
+        ++failed;
+    }
+    for (const ExportJob& job : plan.jobs) {
+        const ExportResult result = LineExport::run(job);
+        out << job.outputPath << (result.error.isEmpty() ? QString() : ": " + result.error) << "\n";
+        for (const SnippetPlacement& p : result.snippets)
+            out << "  " << p.start << "  " << p.snippet << "\n";
+        failed += !result.error.isEmpty();
+    }
+    out << plan.jobs.size() << " tried, " << failed << " failed\n";
+    return failed == 0 && !plan.jobs.isEmpty() ? 0 : 1;
+}
+
 int main(int argc, char* argv[])
 {
     QCoreApplication app(argc, argv);
     QTextStream out(stdout);
     const QStringList args = app.arguments();
+    if (args.size() == 3 && args.at(1) == "--export")
+        return exportProject(args.at(2), out);
     if (args.size() < 3) {
         out << "Usage: QtVoxCheck <raw folder> <finished folder> [output folder]\n";
         return 2;

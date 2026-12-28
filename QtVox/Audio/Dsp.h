@@ -33,6 +33,9 @@ void applyEq(AudioBuffer& buffer, const EqBand& band);
 // end the gain of the end point holds.
 void applyCurve(AudioBuffer& buffer, const std::vector<CurvePoint>& points);
 
+// Multiplies by a sine wave that starts at zero with the buffer
+void applyRingModulation(AudioBuffer& buffer, double frequency, double amplitude);
+
 // Drops everything before the first and after the last sample above the threshold.
 // Leaves the buffer empty if nothing is.
 void trimSilence(AudioBuffer& buffer, double thresholdDb);

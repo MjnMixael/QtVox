@@ -6,6 +6,7 @@
 #include <QHash>
 
 #include "Audio/AudioFile.h"
+#include "Project/LineRender.h"
 
 namespace {
 
@@ -37,13 +38,12 @@ LineExport::Plan LineExport::plan(const Project& project, const QList<int>& rows
     Plan plan;
     for (const int row : rows) {
         const Line& line = project.lines[size_t(row)];
-        const Preset* preset = project.presetFor(line);
 
         QString problem = Project::fileNameProblem(line.fileName);
         if (problem.isEmpty() && names.value(line.fileName.toLower()) > 1)
             problem = tr("Another line has the same file name.");
-        if (problem.isEmpty() && !preset)
-            problem = tr("QtVox cannot process %1 lines yet.").arg(line.species);
+        if (problem.isEmpty() && !Project::profileFor(line))
+            problem = tr("QtVox does not know the species \"%1\".").arg(line.species);
         if (problem.isEmpty() && line.audioPath.isEmpty())
             problem = tr("The line has no audio.");
         const QString output = project.outputPath(line);
@@ -60,7 +60,7 @@ LineExport::Plan LineExport::plan(const Project& project, const QList<int>& rows
             ++plan.skipped;
             continue;
         }
-        plan.jobs.append({ line.id, line.audioPath, output, key, *preset, project.exportSettings });
+        plan.jobs.append({ line, output, project.exportSettings, project.placement });
     }
     return plan;
 }
@@ -68,12 +68,15 @@ LineExport::Plan LineExport::plan(const Project& project, const QList<int>& rows
 ExportResult LineExport::run(const ExportJob& job)
 {
     ExportResult result;
-    result.lineId = job.lineId;
+    result.lineId = job.line.id;
     result.outcome = ExportResult::Outcome::Failed;
 
-    AudioBuffer buffer;
-    if (!AudioFile::load(job.audioPath, buffer, &result.error) || !job.preset.process(buffer, &result.error))
+    // Taken first, so a file that changes meanwhile shows up as changed
+    const QString stamp = Project::audioStamp(job.line.audioPath);
+    LineRender render;
+    if (!LineRender::render(job.line, job.placement, render, &result.error))
         return result;
+    const AudioBuffer& buffer = render.processed;
 
     const bool saved = job.settings.format == ExportSettings::Format::Wav
         ? AudioFile::saveWav(job.outputPath, buffer, &result.error)
@@ -82,6 +85,9 @@ ExportResult LineExport::run(const ExportJob& job)
         return result;
 
     result.outcome = ExportResult::Outcome::Done;
-    result.key = job.key;
+    result.key = Project::exportKey(render.line, stamp, job.settings, job.placement);
+    result.filled = render.filled;
+    result.snippets = render.line.snippets;
+    result.voiceStart = render.line.voiceStart;
     return result;
 }

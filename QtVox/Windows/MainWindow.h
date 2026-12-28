@@ -9,6 +9,7 @@
 
 #include "Audio/AudioBuffer.h"
 #include "Project/LineExport.h"
+#include "Project/LineRender.h"
 #include "Project/Project.h"
 
 class LineListModel;
@@ -18,6 +19,7 @@ class QMediaPlayer;
 class QMenu;
 class QProgressDialog;
 class QTimer;
+class QUndoStack;
 namespace Ui { class MainWindow; }
 
 class MainWindow : public QMainWindow
@@ -49,8 +51,7 @@ protected:
 private:
     struct Preview {
         int request = 0;
-        AudioBuffer original;
-        AudioBuffer processed;
+        LineRender render;
         QString error;
     };
 
@@ -77,6 +78,9 @@ private:
     void onImport();
     void onMatch();
     void onRemove();
+    void onReroll();
+    void editTrack(const Line& before, const Line& after, const QString& description);
+    void onLineEdited(const Line& line, const QString& description);
     void onTableMenu(const QPoint& position);
     QList<int> selectedRows() const;
     QList<int> allRows() const;
@@ -87,14 +91,19 @@ private:
     void onOpenFolder();
     void onProjectSettings();
 
-    // Changes when the selected line would sound different
-    QString previewSource() const;
+    // Changes when the selected line would sound different. Without the track, only when it
+    // is a different line or voice.
+    QString previewSource(bool withTrack = true) const;
     void updatePreview();
     void startPreview();
     void onPreviewLoaded();
     void showPreview();
     void togglePlay();
     void stopPlayback();
+    void play(const AudioBuffer& audio);
+    void audition(const AudioBuffer& audio);
+    void onPosition(qint64 ms);
+    bool showsTrack() const;
     void unloadPlayer();
 
     void addRecentFile(const QString& path);
@@ -124,6 +133,11 @@ private:
     bool m_previewQueued = false;
     Preview m_preview;
     QString m_previewSource;
+    QString m_previewVoice;         // previewSource() without the track
+    bool m_playWhenReady = false;
+    bool m_auditioning = false;     // Playing a snippet from the library, not the line
+
+    QUndoStack* m_undo;
 
     QMediaPlayer* m_player = nullptr;   // Created on first play
     QAudioOutput* m_audioOutput = nullptr;

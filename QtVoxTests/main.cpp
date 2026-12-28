@@ -12,13 +12,17 @@
 #include <QAudioOutput>
 #include <QCheckBox>
 #include <QDir>
+#include <QDoubleSpinBox>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
 #include <QMediaDevices>
 #include <QMediaPlayer>
+#include <QMenu>
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -28,13 +32,17 @@
 #include <QTimer>
 #include <QToolButton>
 
+#include <algorithm>
 #include <cmath>
 #include <functional>
 
+#include "Alien/AutoPlace.h"
 #include "Audio/AudioFile.h"
+#include "Audio/Dsp.h"
 #include "Models/ImportModel.h"
 #include "Models/LineListModel.h"
 #include "Project/LineExport.h"
+#include "Project/LineRender.h"
 #include "Project/Project.h"
 #include "Script/ScriptFile.h"
 #include "Script/ScriptImport.h"
@@ -42,6 +50,7 @@
 #include "Windows/ImportDialog.h"
 #include "Windows/MainWindow.h"
 #include "Windows/ProjectSettingsDialog.h"
+#include "Widgets/TimelineView.h"
 
 namespace {
 
@@ -102,9 +111,12 @@ private slots:
     void readsCsv();
     void checksImportRows();
     void matchesRecordings();
+    void placesSnippets();
+    void rendersAlienLines();
     void windowImports();
     void windowExports();
     void windowPreviews();
+    void windowEditsSnippets();
     void windowPlays();
     void windowHandlesRecordings();
     void windowSavesAndOpens();
@@ -143,6 +155,11 @@ void QtVoxTests::projectRoundTrip()
     line.treatment = Treatment::Standard;
     line.audioPath = path("audio/round.wav");
     line.exportKey = "abc";
+    line.snippets = { { "krax-nif", 0.125, -2.5, true }, { "arr!", 1.5, 0.0, false } };
+    line.voiceStart = 0.15;
+    line.snippetsEdited = true;
+    project.placement.lead = 0.3;
+    project.placement.alienGainDb = -4.5;
     project.lines = { line, Line() };
 
     QString error;
@@ -164,6 +181,10 @@ void QtVoxTests::projectRoundTrip()
     QCOMPARE(loaded.lines[0].audioPath, QDir::cleanPath(line.audioPath));
     QCOMPARE(loaded.lines[0].exportKey, line.exportKey);
     QVERIFY(loaded.lines[1].audioPath.isEmpty());
+    QVERIFY(loaded.lines[0].snippets == line.snippets);
+    QCOMPARE(loaded.lines[0].voiceStart, 0.15);
+    QVERIFY(loaded.lines[0].snippetsEdited && !loaded.lines[1].snippetsEdited);
+    QVERIFY(loaded.placement == project.placement);
     QCOMPARE(loaded.exportSettings.folder, QDir::cleanPath(path("out dir")));
     QVERIFY(loaded.exportSettings.format == ExportSettings::Format::Wav);
     QCOMPARE(loaded.exportSettings.quality, 7);
@@ -400,6 +421,130 @@ void QtVoxTests::matchesRecordings()
     QCOMPARE(matches.unusedFiles.size(), 1);
 }
 
+void QtVoxTests::placesSnippets()
+{
+    const auto pack = SnippetPack::get(":/Snippets/Vasudan");
+    QVERIFY(pack);
+    QCOMPARE(pack->snippets.size(), size_t(159));
+    QVERIFY(!SnippetPack::get(path("no such folder")));
+
+    // Two phrases with a pause between them
+    AudioBuffer voice = speechLike(3.0, 500);
+    voice.resize(voice.size() + SampleRate);
+    const AudioBuffer second = speechLike(2.0, 500);
+    voice.insert(voice.end(), second.begin(), second.end());
+    // The gaps in speechLike are shorter than a pause
+    const std::vector<Interval> phrases = AutoPlace::findPhrases(voice);
+    QCOMPARE(phrases.size(), size_t(2));
+    QVERIFY(std::abs(phrases[1].start - 4.0) < 0.03);
+    QVERIFY(AutoPlace::findPhrases({}).empty());
+
+    const PlacementSettings settings;
+    const std::vector<Interval> targets = AutoPlace::targets(phrases, settings.lead, settings);
+    for (unsigned seed = 0; seed < 200; ++seed) {
+        AutoPlace::Random random(seed);
+        std::vector<SnippetPlacement> placed = AutoPlace::fill(targets, {}, *pack, settings, random);
+        QVERIFY(placed.size() >= 2);
+        QCOMPARE(placed.front().start, 0.0);
+        QSet<QString> names;
+        bool inSecond = false;
+        for (size_t i = 0; i < placed.size(); ++i) {
+            const Snippet* snippet = pack->find(placed[i].snippet);
+            QVERIFY(snippet && snippet->autoFill);
+            names.insert(snippet->name);
+            const double end = placed[i].start + snippet->seconds();
+            // The pause stays a pause, and nothing outlasts the voice
+            QVERIFY(end < 6.0);
+            QVERIFY(placed[i].start < 3.0 || placed[i].start >= 3.99);
+            QVERIFY(placed[i].start >= 3.0 || end < 3.3);
+            inSecond = inSecond || placed[i].start >= 3.99;
+            if (i + 1 < placed.size())
+                QVERIFY(placed[i + 1].start - end > settings.shortestBreak - 0.002);
+        }
+        QVERIFY(inSecond);
+        QCOMPARE(names.size(), qsizetype(placed.size()));
+
+        // Filling around a kept snippet leaves it where it is and does not cover it
+        SnippetPlacement kept = placed[1];
+        kept.locked = true;
+        const double keptEnd = kept.start + pack->find(kept.snippet)->seconds();
+        placed = AutoPlace::fill(targets, { kept }, *pack, settings, random);
+        QCOMPARE(std::count(placed.begin(), placed.end(), kept), 1);
+        for (const SnippetPlacement& p : placed)
+            if (!(p == kept))
+                QVERIFY(p.start + pack->find(p.snippet)->seconds() <= kept.start + 0.002 || p.start >= keptEnd - 0.002);
+
+        const SnippetPlacement before = placed[0];
+        AutoPlace::reroll(placed, 0, *pack, random);
+        QVERIFY(placed[0].snippet != before.snippet);
+        QCOMPARE(placed[0].start, before.start);
+    }
+
+    // Short lines are not always given the same few snippets
+    QSet<QString> firsts;
+    for (unsigned seed = 0; seed < 200; ++seed) {
+        AutoPlace::Random random(seed);
+        firsts.insert(AutoPlace::fill({ { 0.0, 2.3 } }, {}, *pack, settings, random).front().snippet);
+    }
+    QVERIFY(firsts.size() > 80);
+
+    // A line long enough to use every snippet still ends
+    AutoPlace::Random random(1);
+    QVERIFY(AutoPlace::fill({ { 0.0, 600.0 } }, {}, *pack, settings, random).size() > 200);
+}
+
+void QtVoxTests::rendersAlienLines()
+{
+    writeAudio("audio/alien.wav", 4.0, 700);
+    Line line;
+    line.id = Project::nextLineId();
+    line.fileName = "alien";
+    line.species = "Vasudan";
+    line.audioPath = path("audio/alien.wav");
+
+    LineRender radio, again, standard;
+    QString error;
+    QVERIFY2(LineRender::render(line, {}, radio, &error), qPrintable(error));
+    QVERIFY(radio.filled && !radio.line.snippets.empty());
+    QVERIFY(std::abs(Dsp::loudnessDb(radio.processed) - -10.6) < 1.5);
+
+    // Once filled, a line comes out the same every time
+    QVERIFY(LineRender::render(radio.line, {}, again));
+    QVERIFY(!again.filled);
+    QVERIFY(again.processed == radio.processed);
+
+    // Standard has no beeps
+    line = radio.line;
+    line.treatment = Treatment::Standard;
+    QVERIFY(LineRender::render(line, {}, standard));
+    AudioBuffer intro, outro;
+    QVERIFY(AudioFile::load(":/Clips/MsgIntro.wav", intro) && AudioFile::load(":/Clips/MsgOutro.wav", outro));
+    QVERIFY(std::abs(double(radio.processed.size()) - double(standard.processed.size() + intro.size() + outro.size()))
+        < SampleRate * 0.05);
+
+    // Every part of the track counts toward the export key, and locking does not
+    Project project;
+    const QString key = project.exportKeyFor(line);
+    Line moved = line;
+    moved.snippets[0].start += 0.01;
+    QVERIFY(project.exportKeyFor(moved) != key);
+    moved = line;
+    moved.snippets[0].gainDb = -3;
+    QVERIFY(project.exportKeyFor(moved) != key);
+    moved = line;
+    moved.snippets[0].locked = true;
+    QCOMPARE(project.exportKeyFor(moved), key);
+
+    // A deleted track stays empty; an unknown snippet explains itself
+    line.snippets.clear();
+    line.snippetsEdited = true;
+    QVERIFY(LineRender::render(line, {}, again));
+    QVERIFY(!again.filled && again.line.snippets.empty());
+    line.snippets = { { "not in the pack", 0.0, 0.0, false } };
+    QVERIFY(!LineRender::render(line, {}, again, &error));
+    QVERIFY(error.contains("not in the pack"));
+}
+
 void QtVoxTests::windowImports()
 {
     QFile file(path("script.txt"));
@@ -586,11 +731,165 @@ void QtVoxTests::windowPreviews()
     QVERIFY(ready.wait(5000));
     QVERIFY(play->isEnabled());
 
-    ProjectSettingsDialog dialog({ path("x"), ExportSettings::Format::Ogg, 10 }, &window);
+    ProjectSettingsDialog dialog({ path("x"), ExportSettings::Format::Ogg, 10 }, PlacementSettings(), &window);
     dialog.show();
     screenshot(dialog, "settings");
     QCOMPARE(dialog.settings().folder, QDir::cleanPath(path("x")));
     QCOMPARE(dialog.settings().quality, 10);
+    QVERIFY(dialog.placement() == PlacementSettings());
+}
+
+void QtVoxTests::windowEditsSnippets()
+{
+    writeAudio("audio/zod1.wav", 5.0, 700);
+    writeAudio("audio/zod2.wav", 3.0, 900);
+    Project setup;
+    setup.exportSettings.folder = path("zod");
+    for (const char* name : { "zod1", "zod2", "terran" }) {
+        Line line;
+        line.fileName = name;
+        line.species = line.fileName == "terran" ? "Terran" : "Vasudan";
+        line.audioPath = path(line.fileName == "zod2" ? "audio/zod2.wav" : "audio/zod1.wav");
+        setup.lines.push_back(line);
+    }
+    QVERIFY(setup.save(path("zod.qtvox")));
+
+    MainWindow window;
+    window.resize(1100, 750);
+    window.show();
+    QSignalSpy ready(&window, &MainWindow::previewReady);
+    window.openProject(path("zod.qtvox"));
+    auto* table = window.findChild<QTableView*>("lineTable");
+    auto* model = window.findChild<LineListModel*>();
+    auto* timeline = window.findChild<TimelineView*>();
+    const auto button = [&window](const char* name) { return window.findChild<QAbstractButton*>(name); };
+    const auto action = [&window](const QString& text) {
+        for (QAction* a : window.findChild<QMenu*>("menuEdit")->actions())
+            if (a->text().startsWith(text))
+                a->trigger();
+    };
+    const auto saved = [&](int row = 0) {
+        window.findChild<QAction*>("actionSave")->trigger();
+        Project project;
+        project.load(path("zod.qtvox"));
+        return project.lines[size_t(row)];
+    };
+    const auto settle = [&] { return ready.wait(5000); };
+
+    table->selectRow(0);
+    QVERIFY(settle());
+    QVERIFY(timeline->isVisible());
+    QTest::qWait(400);
+    QVERIFY(ready.count() <= 2);    // Filling the line does not start another preview
+    const Line filled = saved();
+    QVERIFY(filled.snippets.size() >= 2);
+    QVERIFY(!filled.snippetsEdited);
+    screenshot(window, "alien");
+
+    // Drag the first snippet right
+    const QPoint first(8, int(timeline->height() * 0.42 + timeline->height() * 0.58 / 2 - 6));
+    const QPoint target = first + QPoint(timeline->width() / 5, 0);
+    QTest::mousePress(timeline, Qt::LeftButton, {}, first);
+    QTest::mouseMove(timeline, target);
+    QTest::mouseRelease(timeline, Qt::LeftButton, {}, target);
+    QVERIFY(settle());
+    QVERIFY(timeline->selected() >= 0);
+    Line line = saved();
+    QVERIFY(line.snippetsEdited);
+    QVERIFY(line.snippets != filled.snippets);
+    screenshot(window, "alien_moved");
+    action("&Undo");
+    QVERIFY(settle());
+    line = saved();
+    QVERIFY(line.snippets == filled.snippets && !line.snippetsEdited);
+    action("&Redo");
+    action("&Undo");
+    QVERIFY(settle());
+
+    // Lock the first, set its volume, then reroll: only the others change
+    timeline->setSelected(0);
+    button("lockButton")->click();
+    QVERIFY(!button("rerollButton")->isEnabled());
+    window.findChild<QDoubleSpinBox*>("gainSpin")->setValue(-6);
+    button("rerollLineButton")->click();
+    QVERIFY(settle());
+    line = saved();
+    QCOMPARE(line.snippets[0].snippet, filled.snippets[0].snippet);
+    QCOMPARE(line.snippets[0].gainDb, -6.0);
+    QVERIFY(line.snippets[0].locked && line.snippetsEdited);
+
+    // Delete removes the snippet, not the line
+    timeline->setSelected(1);
+    timeline->setFocus();
+    const size_t before = line.snippets.size();
+    QTest::keyClick(timeline, Qt::Key_Delete);
+    QCOMPARE(model->rowCount(), 3);
+    QCOMPARE(saved().snippets.size(), before - 1);
+
+    // Add and swap from the library
+    auto* library = window.findChild<QListWidget*>("library");
+    window.findChild<QLineEdit*>("filterEdit")->setText("KRAX");
+    int shown = 0;
+    for (int i = 0; i < library->count(); ++i)
+        if (!library->item(i)->isHidden()) {
+            library->setCurrentRow(i);
+            ++shown;
+        }
+    QCOMPARE(shown, 1);
+    button("addButton")->click();
+    line = saved();
+    QCOMPARE(line.snippets.size(), before);
+    QVERIFY(std::any_of(line.snippets.begin(), line.snippets.end(),
+        [](const SnippetPlacement& p) { return p.snippet == "krax-nif"; }));
+    timeline->setSelected(int(before) - 1);
+    button("swapButton")->click();
+    QCOMPARE(saved().snippets.back().snippet, "krax-nif");
+    QVERIFY(settle());
+    window.findChild<QLineEdit*>("filterEdit")->clear();
+    screenshot(window, "alien_edited");
+    const Line edited = saved();
+
+    // Switching back to a species without a track brings back the plain waveform
+    table->selectRow(2);
+    QVERIFY(settle());
+    QVERIFY(!timeline->isVisible());
+
+    // Batch export fills the line nobody opened, and leaves the edited one alone
+    QSignalSpy finished(&window, &MainWindow::exportFinished);
+    window.exportRows({ 0, 1, 2 }, LineExport::Existing::Replace);
+    QVERIFY(finished.wait(20000));
+    for (int row = 0; row < 3; ++row)
+        QCOMPARE(cell(window, row, LineListModel::Status), "Exported");
+    QVERIFY(saved().snippets == edited.snippets);
+    const Line batch = saved(1);
+    QVERIFY(!batch.snippets.empty() && !batch.snippetsEdited);
+
+    // Opening it shows what was exported
+    table->selectRow(1);
+    QVERIFY(settle());
+    QCOMPARE(cell(window, 1, LineListModel::Status), "Exported");
+    QVERIFY(saved(1).snippets == batch.snippets);
+
+    // Rerolling lines with hand edits asks first
+    table->selectAll();
+    const auto answer = [](QMessageBox::StandardButton choice) {
+        QTimer::singleShot(200, qApp, [choice] {
+            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
+                box->button(choice)->click();
+        });
+    };
+    answer(QMessageBox::No);
+    window.findChild<QAction*>("actionReroll")->trigger();
+    QVERIFY(saved(1).snippets == batch.snippets);
+    answer(QMessageBox::Yes);
+    window.findChild<QAction*>("actionReroll")->trigger();
+    QVERIFY(saved(1).snippets != batch.snippets);
+    QCOMPARE(cell(window, 1, LineListModel::Status), "Changed since export");
+    QCOMPARE(saved().snippets[0].snippet, filled.snippets[0].snippet);  // Still locked
+    action("&Undo");
+    QVERIFY(saved(1).snippets == batch.snippets);
+    QVERIFY(saved().snippets == edited.snippets);
+    QCOMPARE(cell(window, 1, LineListModel::Status), "Exported");
 }
 
 void QtVoxTests::windowPlays()

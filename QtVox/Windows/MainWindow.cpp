@@ -22,6 +22,7 @@
 #include <QShortcut>
 #include <QStyle>
 #include <QTimer>
+#include <QUndoStack>
 #include <QUrl>
 #include <QtConcurrentMap>
 #include <QtConcurrentRun>
@@ -33,6 +34,7 @@
 #include "Models/ImportModel.h"
 #include "Models/LineListModel.h"
 #include "Widgets/ChoiceDelegate.h"
+#include "Widgets/SnippetEditor.h"
 #include "Windows/ImportDialog.h"
 #include "Windows/OptionsDialog.h"
 #include "Windows/ProjectSettingsDialog.h"
@@ -41,6 +43,28 @@ namespace {
 
 constexpr int MaxRecentFiles = 10;
 constexpr int MaxErrorsShown = 15;
+
+class TrackCommand : public QUndoCommand
+{
+public:
+    TrackCommand(LineListModel* model, const Line& before, const Line& after, const QString& text)
+        : QUndoCommand(text)
+        , m_model(model)
+        , m_before(before)
+        , m_after(after)
+    {
+    }
+
+    void undo() override { apply(m_before); }
+    void redo() override { apply(m_after); }
+
+private:
+    void apply(const Line& line) { m_model->setTrack(line.id, line.snippets, line.voiceStart, line.snippetsEdited); }
+
+    LineListModel* m_model;
+    Line m_before;
+    Line m_after;
+};
 
 QString audioFilter()
 {
@@ -96,9 +120,17 @@ MainWindow::MainWindow(QWidget* parent)
     , m_model(new LineListModel(this))
     , m_recentMenu(new QMenu(tr("&Recent Projects"), this))
     , m_previewTimer(new QTimer(this))
+    , m_undo(new QUndoStack(this))
 {
     ui->setupUi(this);
     ui->menuFile->insertMenu(ui->actionSave, m_recentMenu);
+    QAction* undo = m_undo->createUndoAction(this, tr("&Undo"));
+    undo->setShortcut(QKeySequence::Undo);
+    QAction* redo = m_undo->createRedoAction(this, tr("&Redo"));
+    redo->setShortcut(QKeySequence::Redo);
+    ui->menuEdit->addActions({ undo, redo });
+    ui->snippetEditor->hide();
+    ui->mainSplitter->setSizes({ 400, 280 });
     ui->mainSplitter->setStretchFactor(0, 1);
     ui->mainSplitter->setStretchFactor(1, 0);
 
@@ -249,7 +281,7 @@ void MainWindow::exportRows(const QList<int>& rows, LineExport::Existing existin
     m_exportWatcher.setFuture(QtConcurrent::mapped(plan.jobs, [cancel = m_exportCancel](const ExportJob& job) {
         if (*cancel) {
             ExportResult result;
-            result.lineId = job.lineId;
+            result.lineId = job.line.id;
             return result;
         }
         return LineExport::run(job);
@@ -356,6 +388,14 @@ void MainWindow::setupConnections()
     connect(ui->actionStandard, &QAction::triggered, this,
         [this] { m_model->setTreatment(selectedRows(), Treatment::Standard); });
     connect(ui->actionRemove, &QAction::triggered, this, &MainWindow::onRemove);
+    connect(ui->actionReroll, &QAction::triggered, this, &MainWindow::onReroll);
+    connect(ui->snippetEditor, &SnippetEditor::lineEdited, this, &MainWindow::onLineEdited);
+    connect(ui->snippetEditor, &SnippetEditor::auditionRequested, this, &MainWindow::audition);
+    connect(ui->snippetEditor, &SnippetEditor::seekRequested, this, [this](double seconds) {
+        ui->snippetEditor->setPosition(seconds);
+        if (m_player && !m_auditioning && m_player->playbackState() != QMediaPlayer::StoppedState)
+            m_player->setPosition(qint64((seconds + (ui->originalCheck->isChecked() ? -m_preview.render.line.voiceStart : m_preview.render.mixOffset)) * 1000));
+    });
 
     connect(ui->actionExportSelected, &QAction::triggered, this, [this] { onExport(selectedRows()); });
     connect(ui->actionExportAll, &QAction::triggered, this, [this] { onExport(allRows()); });
@@ -444,6 +484,11 @@ void MainWindow::updateActions()
         [this](int row) { return m_project.lines[size_t(row)].audioOutdated; }));
     ui->actionStandard->setEnabled(selected > 0);
     ui->actionRemove->setEnabled(selected > 0);
+    ui->actionReroll->setEnabled(std::any_of(rows.begin(), rows.end(), [this](int row) {
+        const Line& line = m_project.lines[size_t(row)];
+        const SpeciesProfile* profile = Project::profileFor(line);
+        return profile && profile->hasAlienTrack() && !line.audioPath.isEmpty();
+    }));
     ui->actionExportSelected->setEnabled(selected > 0 && idle);
     ui->actionExportAll->setEnabled(m_model->rowCount() > 0 && idle);
     ui->actionOpenFolder->setEnabled(!m_project.exportSettings.folder.isEmpty());
@@ -521,6 +566,7 @@ bool MainWindow::maybeSave()
 void MainWindow::projectReplaced(const QString& path)
 {
     m_projectPath = path;
+    m_undo->clear();
     m_model->setProject(&m_project);
     updateTitle();
     setModified(false);
@@ -603,6 +649,59 @@ void MainWindow::onRemove()
         m_model->removeRows(rows);
 }
 
+void MainWindow::onReroll()
+{
+    QList<int> rows;
+    bool edited = false;
+    for (const int row : selectedRows()) {
+        const Line& line = m_project.lines[size_t(row)];
+        const SpeciesProfile* profile = Project::profileFor(line);
+        if (!profile || !profile->hasAlienTrack() || line.audioPath.isEmpty())
+            continue;
+        rows.append(row);
+        edited = edited || line.snippetsEdited;
+    }
+    if (rows.isEmpty())
+        return;
+    if (edited && QMessageBox::question(this, tr("Reroll Snippets"),
+            tr("Some of these lines have snippets placed by hand. Reroll them too? Locked snippets stay.")) != QMessageBox::Yes)
+        return;
+
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    QStringList failed;
+    m_undo->beginMacro(tr("Reroll Snippets"));
+    for (const int row : rows) {
+        const Line before = m_project.lines[size_t(row)];
+        Line after = before;
+        AudioBuffer original;
+        const auto pack = SnippetPack::get(Project::profileFor(before)->snippetFolder);
+        if (!pack || !AudioFile::load(before.audioPath, original)) {
+            failed.append(before.fileName);
+            continue;
+        }
+        AlienTrack::rerollLine(after, original, *pack, m_project.placement);
+        after.snippetsEdited = std::any_of(after.snippets.begin(), after.snippets.end(),
+            [](const SnippetPlacement& p) { return p.locked; });
+        editTrack(before, after, tr("Reroll Line"));
+    }
+    m_undo->endMacro();
+    QApplication::restoreOverrideCursor();
+    statusBar()->showMessage(failed.isEmpty() ? tr("Rerolled %n line(s)", nullptr, int(rows.size()))
+                                              : tr("Could not read the audio of: %1").arg(failed.join(", ")));
+}
+
+void MainWindow::editTrack(const Line& before, const Line& after, const QString& description)
+{
+    m_undo->push(new TrackCommand(m_model, before, after, description));
+}
+
+void MainWindow::onLineEdited(const Line& line, const QString& description)
+{
+    const int row = m_model->rowOf(line.id);
+    if (row >= 0)
+        editTrack(m_project.lines[size_t(row)], line, description);
+}
+
 void MainWindow::onTableMenu(const QPoint& position)
 {
     QMenu menu(this);
@@ -610,6 +709,7 @@ void MainWindow::onTableMenu(const QPoint& position)
     menu.addAction(ui->actionKeepAudio);
     menu.addAction(ui->actionRadio);
     menu.addAction(ui->actionStandard);
+    menu.addAction(ui->actionReroll);
     menu.addSeparator();
     menu.addAction(ui->actionExportSelected);
     menu.addSeparator();
@@ -712,22 +812,32 @@ void MainWindow::onOpenFolder()
 
 void MainWindow::onProjectSettings()
 {
-    ProjectSettingsDialog dialog(m_project.exportSettings, this);
+    ProjectSettingsDialog dialog(m_project.exportSettings, m_project.placement, this);
     if (dialog.exec() != QDialog::Accepted)
         return;
     m_project.exportSettings = dialog.settings();
+    m_project.placement = dialog.placement();
     setModified(true);
     m_model->refreshStatus();
     updateActions();
+    if (previewSource() != m_previewSource)
+        updatePreview();
 }
 
-QString MainWindow::previewSource() const
+QString MainWindow::previewSource(bool withTrack) const
 {
     const QList<int> rows = selectedRows();
     if (rows.size() != 1)
         return QString();
     const Line& line = m_project.lines[size_t(rows.first())];
-    return QString("%1|%2|%3|%4").arg(line.id).arg(int(line.treatment)).arg(line.species, line.audioPath);
+    QString source = QString("%1|%2|%3|%4").arg(line.id).arg(int(line.treatment)).arg(line.species, line.audioPath);
+    const SpeciesProfile* profile = Project::profileFor(line);
+    if (withTrack && profile && profile->hasAlienTrack()) {
+        source += QString("|%1|%2").arg(line.voiceStart).arg(m_project.placement.alienGainDb);
+        for (const SnippetPlacement& s : line.snippets)
+            source += QString("|%1|%2|%3|%4").arg(s.snippet).arg(s.start).arg(s.gainDb).arg(int(s.locked));
+    }
+    return source;
 }
 
 void MainWindow::updatePreview()
@@ -735,7 +845,22 @@ void MainWindow::updatePreview()
     m_previewSource = previewSource();
     ++m_previewRequest;
     unloadPlayer();
+
+    // Editing the track keeps the timeline up while the sound catches up
+    const QString voice = previewSource(false);
+    if (!voice.isEmpty() && voice == m_previewVoice && showsTrack()) {
+        const Line& line = m_project.lines[size_t(selectedRows().first())];
+        // A cleared track is about to be filled again
+        if (!line.snippets.empty() || line.snippetsEdited)
+            ui->snippetEditor->setTrack(line, m_project.placement);
+        m_previewTimer->start();
+        return;
+    }
+    m_previewVoice = voice;
+    m_playWhenReady = false;
     m_preview = Preview();
+    ui->snippetEditor->hide();
+    ui->waveform->show();
     ui->previewInfo->clear();
     ui->playButton->setEnabled(false);
     ui->stopButton->setEnabled(false);
@@ -763,19 +888,10 @@ void MainWindow::startPreview()
     if (rows.size() != 1)
         return;
     const Line& line = m_project.lines[size_t(rows.first())];
-    const Preset* preset = m_project.presetFor(line);
-    if (!preset) {
-        ui->waveform->setMessage(tr("QtVox cannot process %1 lines yet.").arg(line.species));
-        return;
-    }
-    m_previewWatcher.setFuture(QtConcurrent::run([request = m_previewRequest, path = line.audioPath, preset = *preset] {
+    m_previewWatcher.setFuture(QtConcurrent::run([request = m_previewRequest, line, placement = m_project.placement] {
         Preview preview;
         preview.request = request;
-        if (AudioFile::load(path, preview.original, &preview.error)) {
-            preview.processed = preview.original;
-            if (!preset.process(preview.processed, &preview.error))
-                preview.processed.clear();
-        }
+        LineRender::render(line, placement, preview.render, &preview.error);
         return preview;
     }));
 }
@@ -790,7 +906,21 @@ void MainWindow::onPreviewLoaded()
     if (preview.request != m_previewRequest)
         return;
     m_preview = preview;
+    if (preview.render.filled) {
+        // Not an edit to undo: a line without a track just gets one. Taken as shown before
+        // the model reports it, so it does not start another preview.
+        const Line& line = preview.render.line;
+        Line& stored = m_project.lines[size_t(m_model->rowOf(line.id))];
+        stored.snippets = line.snippets;
+        stored.voiceStart = line.voiceStart;
+        m_previewSource = previewSource();
+        m_model->setTrack(line.id, line.snippets, line.voiceStart, false);
+    }
     showPreview();
+    if (m_playWhenReady) {
+        m_playWhenReady = false;
+        togglePlay();
+    }
     emit previewReady();
 }
 
@@ -800,11 +930,18 @@ void MainWindow::showPreview()
     if (m_preview.request == 0)
         return;
     unloadPlayer();
-    const AudioBuffer& buffer = ui->originalCheck->isChecked() ? m_preview.original : m_preview.processed;
+    const LineRender& render = m_preview.render;
+    const AudioBuffer& buffer = ui->originalCheck->isChecked() ? render.original : render.processed;
+    const bool track = render.pack != nullptr;
+    ui->waveform->setVisible(!track);
+    ui->snippetEditor->setVisible(track);
+    if (track)
+        ui->snippetEditor->setLine(render.line, render.original, render.pack, m_project.placement);
     ui->playButton->setEnabled(!buffer.empty());
     ui->stopButton->setEnabled(!buffer.empty());
     if (buffer.empty()) {
-        ui->previewInfo->clear();
+        // The timeline has no room for a message
+        ui->previewInfo->setText(track ? m_preview.error : QString());
         ui->waveform->setMessage(m_preview.error);
         return;
     }
@@ -821,6 +958,23 @@ void MainWindow::togglePlay()
 {
     if (!ui->playButton->isEnabled())
         return;
+    if (m_player && !m_auditioning && m_player->playbackState() == QMediaPlayer::PlayingState) {
+        m_player->pause();
+        return;
+    }
+    // An edit is still being worked in
+    if (m_previewTimer->isActive() || m_preview.request != m_previewRequest) {
+        m_playWhenReady = true;
+        return;
+    }
+    if (m_auditioning)
+        unloadPlayer();
+    play(ui->originalCheck->isChecked() ? m_preview.render.original : m_preview.render.processed);
+}
+
+// Carries on with the audio already loaded, if there is any
+void MainWindow::play(const AudioBuffer& audio)
+{
     if (!m_player) {
         m_player = new QMediaPlayer(this);
         m_audioOutput = new QAudioOutput(this);
@@ -830,24 +984,44 @@ void MainWindow::togglePlay()
             ui->playButton->setIcon(style()->standardIcon(state == QMediaPlayer::PlayingState
                 ? QStyle::SP_MediaPause : QStyle::SP_MediaPlay));
             if (state == QMediaPlayer::StoppedState)
-                ui->waveform->setPosition(0);
+                onPosition(0);
         });
-        connect(m_player, &QMediaPlayer::positionChanged, ui->waveform, &WaveformView::setPosition);
+        connect(m_player, &QMediaPlayer::positionChanged, this, &MainWindow::onPosition);
         connect(m_player, &QMediaPlayer::errorOccurred, this, [this](QMediaPlayer::Error, const QString& text) {
             statusBar()->showMessage(tr("Could not play the line: %1").arg(text));
         });
     }
-    if (m_player->playbackState() == QMediaPlayer::PlayingState) {
-        m_player->pause();
-        return;
-    }
     if (!m_playBuffer->isOpen()) {
-        m_playBuffer->setData(AudioFile::toWav(ui->originalCheck->isChecked() ? m_preview.original : m_preview.processed));
+        m_playBuffer->setData(AudioFile::toWav(audio));
         m_playBuffer->open(QIODevice::ReadOnly);
         // The name tells the backend what format to expect
         m_player->setSourceDevice(m_playBuffer, QUrl("preview.wav"));
     }
     m_player->play();
+}
+
+void MainWindow::audition(const AudioBuffer& audio)
+{
+    unloadPlayer();
+    m_auditioning = true;
+    play(audio);
+}
+
+void MainWindow::onPosition(qint64 ms)
+{
+    if (m_auditioning)
+        return;
+    ui->waveform->setPosition(ms);
+    if (!showsTrack())
+        return;
+    const LineRender& render = m_preview.render;
+    const double shift = ui->originalCheck->isChecked() ? render.line.voiceStart : -render.mixOffset;
+    ui->snippetEditor->setPosition(ms == 0 ? 0.0 : double(ms) / 1000.0 + shift);
+}
+
+bool MainWindow::showsTrack() const
+{
+    return m_preview.request != 0 && m_preview.render.pack != nullptr;
 }
 
 void MainWindow::stopPlayback()
@@ -859,11 +1033,12 @@ void MainWindow::stopPlayback()
 // Lets go of the audio being played, so the next play loads the current one
 void MainWindow::unloadPlayer()
 {
-    if (!m_player)
-        return;
-    m_player->stop();
-    m_player->setSourceDevice(nullptr);
-    m_playBuffer->close();
+    if (m_player) {
+        m_player->stop();
+        m_player->setSourceDevice(nullptr);
+        m_playBuffer->close();
+    }
+    m_auditioning = false;
 }
 
 void MainWindow::addRecentFile(const QString& path)

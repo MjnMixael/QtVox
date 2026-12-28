@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <numeric>
 
 #include <vorbis/codec.h>
 #include <vorbis/vorbisenc.h>
@@ -197,19 +198,33 @@ AudioBuffer resample(const AudioBuffer& in, int rate)
     const double step = double(rate) / SampleRate;
     const double cutoff = std::min(1.0, 1.0 / step);
     const double reach = 24.0 / cutoff;
+    const int span = int(std::floor(reach)) + 1;
+
+    // Output samples fall at only a few different places between input samples, so the
+    // filter for each is worked out once
+    const int common = std::gcd(rate, SampleRate);
+    std::vector<std::vector<double>> filters(size_t(SampleRate / common));
+
     AudioBuffer out(size_t(std::ceil(double(in.size()) / step)));
     for (size_t i = 0; i < out.size(); ++i) {
-        const double center = double(i) * step;
-        const qint64 first = std::max<qint64>(0, qint64(std::ceil(center - reach)));
-        const qint64 last = std::min<qint64>(qint64(in.size()) - 1, qint64(std::floor(center + reach)));
-        double sum = 0.0;
-        for (qint64 k = first; k <= last; ++k) {
-            const double t = double(k) - center;
-            const double x = Pi * t * cutoff;
-            const double sinc = std::abs(x) < 1e-9 ? 1.0 : std::sin(x) / x;
-            sum += in[size_t(k)] * sinc * (0.5 + 0.5 * std::cos(Pi * t / reach));
+        const qint64 position = qint64(i) * rate;
+        const qint64 whole = position / SampleRate;
+        const int part = int(position % SampleRate);
+        std::vector<double>& filter = filters[size_t(part / common)];
+        if (filter.empty()) {
+            for (int k = -span; k <= span; ++k) {
+                const double t = double(k) - double(part) / SampleRate;
+                const double x = Pi * t * cutoff;
+                const double sinc = std::abs(x) < 1e-9 ? 1.0 : std::sin(x) / x;
+                filter.push_back(std::abs(t) > reach ? 0.0 : cutoff * sinc * (0.5 + 0.5 * std::cos(Pi * t / reach)));
+            }
         }
-        out[i] = float(sum * cutoff);
+        const qint64 first = std::max<qint64>(0, whole - span);
+        const qint64 last = std::min<qint64>(qint64(in.size()) - 1, whole + span);
+        double sum = 0.0;
+        for (qint64 k = first; k <= last; ++k)
+            sum += in[size_t(k)] * filter[size_t(k - whole + span)];
+        out[i] = float(sum);
     }
     return out;
 }

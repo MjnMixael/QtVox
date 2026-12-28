@@ -6,6 +6,7 @@
 
 #include <vector>
 
+#include "Alien/AutoPlace.h"
 #include "Audio/Preset.h"
 
 enum class Treatment { Radio, Standard };
@@ -20,6 +21,11 @@ struct Line {
     QString species = "Terran";
     Treatment treatment = Treatment::Radio;
     QString audioPath;      // Absolute; empty until there is audio
+    // The alien track, for species that have one
+    std::vector<SnippetPlacement> snippets;
+    double voiceStart = 0.0;    // Seconds into the mix
+    bool snippetsEdited = false;// By hand, so nothing may replace them unasked
+
     bool audioOutdated = false; // The script changed after the audio was made
     QString exportKey;      // What the last export was made from; empty if never exported
     QString error;          // Why the last export failed; not saved
@@ -35,10 +41,20 @@ struct ExportSettings {
     int quality = 10;       // OGG only, 0 to 10
 };
 
+struct SpeciesTreatment {
+    Preset mix;         // The whole line, for species without an alien track
+    Preset voice;
+    Preset snippets;
+};
+
 struct SpeciesProfile {
     QString name;
-    Preset radio;
-    Preset standard;
+    SpeciesTreatment radio;
+    SpeciesTreatment standard;
+    QString snippetFolder;  // Empty for species without an alien track
+
+    bool hasAlienTrack() const { return !snippetFolder.isEmpty(); }
+    const SpeciesTreatment& treatment(Treatment t) const { return t == Treatment::Radio ? radio : standard; }
 };
 
 // The lines of a job and how they are exported. Saved as JSON with relative paths.
@@ -47,23 +63,26 @@ class Project
 public:
     std::vector<Line> lines;
     ExportSettings exportSettings;
+    PlacementSettings placement;
 
     // Leaves the project untouched on failure
     bool load(const QString& path, QString* error = nullptr);
     bool save(const QString& path, QString* error = nullptr) const;
 
     static const QList<SpeciesProfile>& profiles();
-    // Includes species that cannot be processed yet
     static QStringList speciesNames();
-    static quint64 nextLineId();
-
     // nullptr if the species is unknown
-    const Preset* presetFor(const Line& line) const;
+    static const SpeciesProfile* profileFor(const Line& line);
+    static quint64 nextLineId();
 
     QString outputPath(const Line& line) const;
 
     // Changes whenever exporting the line again would give a different file
     QString exportKeyFor(const Line& line) const;
+    static QString exportKey(const Line& line, const QString& audioStamp, const ExportSettings& settings,
+        const PlacementSettings& placement);
+    // Changes when the file does; empty if it is missing
+    static QString audioStamp(const QString& path);
 
     LineStatus status(const Line& line) const;
 

@@ -36,6 +36,11 @@ public:
     void importRows(const QList<ImportRow>& rows);
     void applyResult(const ExportResult& result);
 
+    // -1 if the line is gone
+    int rowOf(quint64 lineId) const;
+    // Replaces the alien track
+    void setTrack(quint64 lineId, const std::vector<SnippetPlacement>& snippets, double voiceStart, bool edited);
+
     // Looks at the files again; call when they or the export settings may have changed
     void refreshStatus();
 

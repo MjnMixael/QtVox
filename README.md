@@ -15,11 +15,13 @@
 
 QtVox is a Qt-based tool for making FreeSpace Open voice files. It takes recorded or generated lines, applies in-mission radio or standard processing, adds alien speech under a translated line, and exports game-ready audio in batches.
 
-**QtVox is in early development.** It can process Terran recordings; the rest is on the way. See [PLAN.md](PLAN.md) for the design and progress.
+**QtVox is in early development.** It can process Terran and Vasudan recordings; text-to-speech and custom presets are on the way. See [PLAN.md](PLAN.md) for the design and progress.
 
 ## Features
 
 - Radio (in mission) and Standard processing for Terran lines
+- Automatic Vasudan speech under English lines: snippets follow the cadence and lead the translator
+- Snippet timeline with move, add, swap, delete, volume, lock, reroll, undo, and redo, plus a library to search and hear
 - Projects with a list of lines, their treatment, and what still needs exporting
 - Script import from FRED's Voice Acting Manager and CSV, with a review of every line first
 - Importing an updated script keeps finished work and marks the lines whose text changed
@@ -31,7 +33,6 @@ QtVox is a Qt-based tool for making FreeSpace Open voice files. It takes recorde
 ## Planned Features
 
 - Configurable effects and beeps
-- Automatic Vasudan speech under English lines, with full manual editing
 - Offline text-to-speech
 - Shareable presets, species, and snippet packs for other mods
 - Cross-platform (Windows/Linux)

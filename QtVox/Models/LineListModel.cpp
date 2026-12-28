@@ -66,8 +66,12 @@ void LineListModel::setTreatment(const QList<int>& rows, Treatment treatment)
 
 void LineListModel::setAudio(int row, const QString& path)
 {
-    m_project->lines[size_t(row)].audioPath = path;
-    m_project->lines[size_t(row)].audioOutdated = false;
+    Line& line = m_project->lines[size_t(row)];
+    line.audioPath = path;
+    line.audioOutdated = false;
+    // Snippets picked for the old audio would not fit; they are picked again when needed
+    if (!line.snippetsEdited)
+        line.snippets.clear();
     lineEdited(row);
 }
 
@@ -119,10 +123,15 @@ void LineListModel::applyResult(const ExportResult& result)
 {
     if (result.outcome == ExportResult::Outcome::Cancelled)
         return;
-    const auto line = std::find_if(m_project->lines.begin(), m_project->lines.end(),
-        [&result](const Line& l) { return l.id == result.lineId; });
-    if (line == m_project->lines.end())
+    const int row = rowOf(result.lineId);
+    if (row < 0)
         return;
+    Line* line = &m_project->lines[size_t(row)];
+    // The preview may have filled the line first, in which case the export is out of date
+    if (result.filled && line->snippets.empty() && !line->snippetsEdited) {
+        line->snippets = result.snippets;
+        line->voiceStart = result.voiceStart;
+    }
 
     line->error = result.error;
     if (result.outcome == ExportResult::Outcome::Done) {
@@ -130,7 +139,26 @@ void LineListModel::applyResult(const ExportResult& result)
         line->exportKey = result.key;
         emit edited();
     }
-    updateRow(int(line - m_project->lines.begin()));
+    updateRow(row);
+}
+
+int LineListModel::rowOf(quint64 lineId) const
+{
+    const auto line = std::find_if(m_project->lines.begin(), m_project->lines.end(),
+        [lineId](const Line& l) { return l.id == lineId; });
+    return line == m_project->lines.end() ? -1 : int(line - m_project->lines.begin());
+}
+
+void LineListModel::setTrack(quint64 lineId, const std::vector<SnippetPlacement>& snippets, double voiceStart, bool edited)
+{
+    const int row = rowOf(lineId);
+    if (row < 0)
+        return;
+    Line& line = m_project->lines[size_t(row)];
+    line.snippets = snippets;
+    line.voiceStart = voiceStart;
+    line.snippetsEdited = edited;
+    lineEdited(row);
 }
 
 void LineListModel::refreshStatus()

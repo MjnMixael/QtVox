@@ -120,6 +120,16 @@
           </property>
          </widget>
         </item>
+       <item>
+        <widget class="SnippetEditor" name="snippetEditor" native="true">
+         <property name="sizePolicy">
+          <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+           <horstretch>0</horstretch>
+           <verstretch>1</verstretch>
+          </sizepolicy>
+         </property>
+        </widget>
+       </item>
        </layout>
       </widget>
      </widget>
@@ -141,6 +151,11 @@
     <addaction name="separator"/>
     <addaction name="actionExit"/>
    </widget>
+  <widget class="QMenu" name="menuEdit">
+   <property name="title">
+    <string>&amp;Edit</string>
+   </property>
+  </widget>
    <widget class="QMenu" name="menuLines">
     <property name="title">
      <string>&amp;Lines</string>
@@ -154,6 +169,7 @@
     <addaction name="actionRadio"/>
     <addaction name="actionStandard"/>
     <addaction name="separator"/>
+    <addaction name="actionReroll"/>
     <addaction name="actionRemove"/>
    </widget>
    <widget class="QMenu" name="menuExport">
@@ -180,6 +196,7 @@
     <addaction name="actionAboutQt"/>
    </widget>
    <addaction name="menuFile"/>
+   <addaction name="menuEdit"/>
    <addaction name="menuLines"/>
    <addaction name="menuExport"/>
    <addaction name="menuTools"/>
@@ -268,6 +285,14 @@
    </property>
    <property name="toolTip">
     <string>The audio still matches the changed text</string>
+   </property>
+  </action>
+  <action name="actionReroll">
+   <property name="text">
+    <string>Rer&amp;oll Snippets</string>
+   </property>
+   <property name="toolTip">
+    <string>Pick new snippets for the selected lines, except locked ones</string>
    </property>
   </action>
   <action name="actionExit">
@@ -366,6 +391,12 @@
    <header>Widgets/WaveformView.h</header>
    <container>1</container>
   </customwidget>
+ <customwidget>
+  <class>SnippetEditor</class>
+  <extends>QWidget</extends>
+  <header>Widgets/SnippetEditor.h</header>
+  <container>1</container>
+ </customwidget>
  </customwidgets>
  <resources/>
  <connections/>

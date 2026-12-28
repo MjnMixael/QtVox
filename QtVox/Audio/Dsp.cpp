@@ -115,6 +115,13 @@ void Dsp::applyCurve(AudioBuffer& buffer, const std::vector<CurvePoint>& points)
     }
 }
 
+void Dsp::applyRingModulation(AudioBuffer& buffer, double frequency, double amplitude)
+{
+    const double step = 2.0 * Pi * frequency / SampleRate;
+    for (size_t i = 0; i < buffer.size(); ++i)
+        buffer[i] = float(double(buffer[i]) * amplitude * std::sin(step * double(i)));
+}
+
 void Dsp::trimSilence(AudioBuffer& buffer, double thresholdDb)
 {
     const double threshold = fromDb(thresholdDb);

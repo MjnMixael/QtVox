@@ -21,7 +21,7 @@ A Qt app that turns a recorded or generated voice line into a finished FreeSpace
 | Older variants (gap filling only) | `E:\Misc` |
 | Finished lines | `E:\FreeSpaceOpen\FS2\BtA-999.0.0-DevEnv\bta_voice\data\voice` |
 | Raw Terran takes | `E:\BtAVoice\Elias Pendergast` (14 match finished `special` files by name) |
-| Vasudan lines, stage unknown | `E:\VasudanMacro` (381, dated 2023; all have a finished file of the same name with different contents) |
+| Vasudan lines before final loudness | `E:\VasudanMacro` (381; already ring modulated and with beeps, otherwise the same as the finished files) |
 | FRED source (script format) | `E:\FSO-Code\fred2\voiceactingmanager.cpp` |
 | Real missions | `E:\FreeSpaceOpen\FS2\BtA-999.0.0-DevEnv\bta_core\data\missions` |
 | Sibling app, same setup | `E:\QtVP` |
@@ -118,18 +118,27 @@ The manual process being copied: pick snippets at random, place them loosely to 
 1. Find the English phrases: 10 ms loudness envelope, speech is anything within 25 dB of the loud level, a gap of 0.2 s or more ends a phrase.
 2. For each phrase, draw random snippets and lay them end to end with short random breaks until the phrase length is roughly filled. Prefer a combination that lands near the phrase end. Overshooting a little is fine.
 3. Leave the English pauses as pauses in the Vasudan track.
-4. Shift the whole Vasudan track earlier by the lead time. Lengthen the start of the clip to make room, never cut the first snippet.
-5. Avoid repeats: no snippet twice in a line while others are available, and prefer ones not used in recent lines of the batch.
+4. Start the Vasudan earlier by the lead time, and end it earlier than the English by the early end. The voice moves later to make room; the first snippet is never cut.
+5. Avoid repeats: no snippet twice in a line while others are available.
 
 Loose is correct. This is not word alignment, and it should not try to be.
 
-Tried so far: step 1 only. It split `ai-voice-example.wav` into 3 phrases (0.12-4.23, 5.16-7.09, 7.70-10.49 s) and a 12.8 s raw take into 5.
+Snippets found by matching in 74 finished lines set the defaults. Lines QtVox filled itself, from pieces of `ai-voice-example.wav`, compared with them:
+
+| | Finished | QtVox |
+|---|---|---|
+| Snippets per second | 0.84 | 0.84 |
+| Share of the line covered | 0.70 | 0.63 |
+| Ends before the English (median) | 0.51 s | 0.49 s |
+| Gap between snippets (median) | 0.03 s | 0.02 s |
+
+In finished lines the English starts about 0.15 s after the Vasudan (0.1 to 0.3 s).
 
 ### Controls
 
-- Lead time, break length, density, and Vasudan/English balance. Starting guesses are 0.4 s lead and 0.05 to 0.2 s breaks; both need setting by ear.
+- Lead time, early end, shortest and longest break, and Vasudan volume, in Project Settings. Longer breaks make it less dense.
 - **Reroll line**, **reroll phrase**, **reroll snippet**.
-- The random seed and every placement are saved, so a line reopens and re-exports the same way.
+- Every placement is saved, so a line reopens and re-exports the same way.
 
 ### Manual editing
 
@@ -137,11 +146,11 @@ Tried so far: step 1 only. It split `ai-voice-example.wav` into 3 phrases (0.12-
 - Drag snippets to move them, drag from the library to add, delete, swap, and adjust volume.
 - Lock a snippet so rerolls leave it alone.
 - Undo and redo for all of it.
-- Snippet library with search, click to hear, and an "exclude from auto-fill" mark.
+- Snippet library with search, click to hear. An "exclude from auto-fill" mark comes with the pack editor in phase 7.
 
 ### Snippets
 
-159 WAVs, 0.42 to 18.1 s, median 0.84 s, 90% under 1.6 s. Mostly 11 kHz mono, with some 22 kHz, 3 stereo, and 1 8-bit, so convert on load. Trim silence and even out loudness on load.
+159 WAVs, 0.42 to 18.1 s, median 0.84 s, 90% under 1.6 s. Mostly 11 kHz mono, with some 22 kHz, 3 stereo, and 1 8-bit, so convert on load. Trim silence on load. Loudness is left alone, as in the finished lines.
 
 **Stereo trap:** the 3 stereo snippets (`ish-dah-booma-ya-goon-ah`, `osevio-baxix-igazoy`, `super-star-destroyer`) have opposite-phase channels, so averaging them to mono gives silence. Take the left channel instead of mixing.
 
@@ -172,7 +181,12 @@ The Vegas chain is on the first track of the reference `VoiceMessages.veg`. The 
 ### Vasudan
 
 - Ring modulation of the full mix: multiply by a 105 Hz sine at 0.8 amplitude.
-- `ZodSpeech.veg` has two effect chains (EQ plus distortion). Which track each belongs to is not worked out yet, and none of this has been compared with finished Vasudan lines.
+- Radio order: each track through its own chain, mix, trim, ring modulation with the sine starting at zero, normalize +15, beeps. Standard: no chains, trim, ring modulation, normalize.
+- In `ZodSpeech.veg` the first chain is the English and the second the snippets.
+- **Snippet chain** (fitted): low shelf -34.1 dB at 63.8 Hz, peaks +5 dB at 1518 Hz (0.82 oct) and +6.48 dB at 3361 Hz (2.45 oct), curve (-60,-72) (-45.3,-52) (-30,-33.86) (-18,-20.55) (0,-7.4), then +3.2 dB. 41 finished lines rebuilt in QtVox match in the first 0.12 s, before the English starts, at a median correlation of 0.90 (quartiles 0.22 and 0.97). The low ones were not looked into; a wrongly identified snippet would give that.
+- **English chain** is an approximation. No raw English for a finished Vasudan line exists, so it was fitted to tone and level at the ends of finished lines, where the English is alone, using a different sentence in the same voice. The project also uses an ExpressFX distortion whose formula is not known; a second curve stands in for it.
+- Whole lines made by QtVox are about 2 dB quieter on average than finished ones and about 5 dB weaker below 200 Hz. The other bands are within about 2.5 dB. **Needs tuning by ear.**
+- Standard normalizes to +3.5, which the old macro did not do. Only two finished briefings are Vasudan (`bta2_d1_01_cb02`, `cb03`: -19.1 and -19.3 LUFS); QtVox lines measured -19.3 (median of 25).
 
 ### Limiter (later)
 
@@ -186,7 +200,7 @@ The Vegas chain is on the first track of the reference `VoiceMessages.veg`. The 
 - Trim silence below -48 dB.
 - Finished Radio lines peak well above full scale (up to 3.4 times), so the game clips them. Match that by default.
 - All 161 finished files sampled are OGG quality 10 (240 kbps mono), so that is the export default.
-- ReplayGain normalize: the macros use +5 for Standard and +15 for Radio. `Dsp::loudnessDb` follows the Audacity plugin's math, and all 14 finished Radio lines measure at the level it predicts (-10.6 dB). The Vasudan Standard macro does not normalize; confirm by measuring finished files.
+- ReplayGain normalize: the macros use +5 for Standard and +15 for Radio. `Dsp::loudnessDb` follows the Audacity plugin's math, and all 14 finished Radio lines measure at the level it predicts (-10.6 dB). The Vasudan Standard macro does not normalize; see Vasudan above.
 - The old Radio macros cut 0.246 s and 0.146 s off the ends to remove intro and outro clips already added in Vegas. QtVox adds them once, so it does not need this.
 
 ## TTS
@@ -226,8 +240,10 @@ Proposed to match QtVP: Qt 6.8.3, CMake, C++17, GPL v3, Windows and Linux, `.ui`
 - Phase 4 is done on Windows but the user has not tried it. `Script` in `QtVoxCore` has `ScriptFile` (reads FRED and CSV) and `ScriptImport` (decides what each line would do, matches recordings). `ImportDialog` is the review window.
 - FRED scripts were checked against 65 real missions (5,791 lines) written out by a throwaway script that follows `voiceactingmanager.cpp`, in the default format and a custom one. No script exported by FRED itself has been tried. `QTVOX_TEST_SCRIPTS` points the test at such a folder.
 - An updated script changes only a line's text. A line that already had audio becomes "text changed" until it gets new audio or the user picks Keep Audio.
-- Vasudan can be set on a line but not processed until phase 5.
-- Only the Terran species can be processed. Beeps and presets are built in until phase 7.
+- Phase 5 is done on Windows but the user has not tried it, and nothing has been checked by ear. `Alien` in `QtVoxCore` has `SnippetPack` and `AutoPlace`. `LineRender` turns a line into finished audio for both preview and export, and fills an empty alien track. `SnippetEditor` and `TimelineView` are the editor.
+- An alien track is filled the first time its line is previewed or exported. New audio clears it unless it was edited by hand. A species has a track if its profile has a snippet folder.
+- `QtVoxCheck --export <project>` exports a whole project and prints the placements it made.
+- Species, beeps, presets, and the snippet pack are built in until phase 7.
 
 ## Phases
 
@@ -242,9 +258,8 @@ Proposed to match QtVP: Qt 6.8.3, CMake, C++17, GPL v3, Windows and Linux, `.ui`
 
 ## Open questions
 
-- Lead time and break length that sound right.
+- The English effect in Vasudan Radio, by ear. Also whether the default timing sounds right.
 - Which Piper voice sounds best.
-- Whether Vasudan persona lines and mission lines were all made the same way.
 
 ## Working conventions
 

@@ -5,7 +5,10 @@
 #include <QFileDialog>
 #include <QPushButton>
 
-ProjectSettingsDialog::ProjectSettingsDialog(const ExportSettings& settings, QWidget* parent)
+#include <algorithm>
+
+ProjectSettingsDialog::ProjectSettingsDialog(const ExportSettings& settings, const PlacementSettings& placement,
+    QWidget* parent)
     : QDialog(parent)
     , ui(new Ui::ProjectSettingsDialog)
 {
@@ -30,6 +33,12 @@ ProjectSettingsDialog::ProjectSettingsDialog(const ExportSettings& settings, QWi
     ui->formatCombo->setCurrentIndex(ui->formatCombo->findData(int(settings.format)));
     ui->qualitySpin->setValue(settings.quality);
     update();
+
+    ui->leadSpin->setValue(placement.lead);
+    ui->earlyEndSpin->setValue(placement.earlyEnd);
+    ui->shortBreakSpin->setValue(placement.shortestBreak);
+    ui->longBreakSpin->setValue(placement.longestBreak);
+    ui->balanceSpin->setValue(placement.alienGainDb);
 }
 
 ProjectSettingsDialog::~ProjectSettingsDialog()
@@ -45,6 +54,17 @@ ExportSettings ProjectSettingsDialog::settings() const
     settings.format = ExportSettings::Format(ui->formatCombo->currentData().toInt());
     settings.quality = ui->qualitySpin->value();
     return settings;
+}
+
+PlacementSettings ProjectSettingsDialog::placement() const
+{
+    PlacementSettings placement;
+    placement.lead = ui->leadSpin->value();
+    placement.earlyEnd = ui->earlyEndSpin->value();
+    placement.shortestBreak = std::min(ui->shortBreakSpin->value(), ui->longBreakSpin->value());
+    placement.longestBreak = std::max(ui->shortBreakSpin->value(), ui->longBreakSpin->value());
+    placement.alienGainDb = ui->balanceSpin->value();
+    return placement;
 }
 
 void ProjectSettingsDialog::browse()

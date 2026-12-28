@@ -67,6 +67,14 @@ bool Project::load(const QString& path, QString* error)
         ? ExportSettings::Format::Wav : ExportSettings::Format::Ogg;
     loaded.exportSettings.quality = std::clamp(exporting["quality"].toInt(10), 0, 10);
 
+    const QJsonObject placing = json["placement"].toObject();
+    PlacementSettings& placement = loaded.placement;
+    placement.lead = placing["lead"].toDouble(placement.lead);
+    placement.earlyEnd = placing["earlyEnd"].toDouble(placement.earlyEnd);
+    placement.shortestBreak = placing["shortestBreak"].toDouble(placement.shortestBreak);
+    placement.longestBreak = placing["longestBreak"].toDouble(placement.longestBreak);
+    placement.alienGainDb = placing["alienGainDb"].toDouble(placement.alienGainDb);
+
     const QJsonArray array = json["lines"].toArray();
     loaded.lines.reserve(size_t(array.size()));
     for (const QJsonValue& value : array) {
@@ -79,6 +87,12 @@ bool Project::load(const QString& path, QString* error)
         line.species = o["species"].toString("Terran");
         line.treatment = o["treatment"].toString() == "standard" ? Treatment::Standard : Treatment::Radio;
         line.audioPath = toAbsolute(base, o["audio"].toString());
+        line.voiceStart = std::max(0.0, o["voiceStart"].toDouble());
+        line.snippetsEdited = o["snippetsEdited"].toBool();
+        const QJsonArray snippets = o["snippets"].toArray();
+        for (const QJsonValue& s : snippets)
+            line.snippets.push_back({ s["snippet"].toString(), std::max(0.0, s["start"].toDouble()),
+                s["gainDb"].toDouble(), s["locked"].toBool() });
         line.audioOutdated = o["audioOutdated"].toBool();
         line.exportKey = o["exportKey"].toString();
         loaded.lines.push_back(line);
@@ -94,7 +108,7 @@ bool Project::save(const QString& path, QString* error) const
 
     QJsonArray array;
     for (const Line& line : lines) {
-        array.append(QJsonObject{
+        QJsonObject o{
             { "file", line.fileName },
             { "text", line.text },
             { "speaker", line.speaker },
@@ -103,7 +117,17 @@ bool Project::save(const QString& path, QString* error) const
             { "audio", toRelative(base, line.audioPath) },
             { "audioOutdated", line.audioOutdated },
             { "exportKey", line.exportKey },
-        });
+        };
+        if (!line.snippets.empty() || line.snippetsEdited) {
+            QJsonArray snippets;
+            for (const SnippetPlacement& s : line.snippets)
+                snippets.append(QJsonObject{ { "snippet", s.snippet }, { "start", s.start }, { "gainDb", s.gainDb },
+                    { "locked", s.locked } });
+            o["snippets"] = snippets;
+            o["voiceStart"] = line.voiceStart;
+            o["snippetsEdited"] = line.snippetsEdited;
+        }
+        array.append(o);
     }
     const QJsonObject json{
         { "app", "QtVox" },
@@ -112,6 +136,13 @@ bool Project::save(const QString& path, QString* error) const
             { "folder", toRelative(base, exportSettings.folder) },
             { "format", exportSettings.format == ExportSettings::Format::Wav ? "wav" : "ogg" },
             { "quality", exportSettings.quality },
+        } },
+        { "placement", QJsonObject{
+            { "lead", placement.lead },
+            { "earlyEnd", placement.earlyEnd },
+            { "shortestBreak", placement.shortestBreak },
+            { "longestBreak", placement.longestBreak },
+            { "alienGainDb", placement.alienGainDb },
         } },
         { "lines", array },
     };
@@ -126,14 +157,21 @@ bool Project::save(const QString& path, QString* error) const
 const QList<SpeciesProfile>& Project::profiles()
 {
     static const QList<SpeciesProfile> list{
-        { "Terran", Preset::terranRadio(), Preset::terranStandard() },
+        { "Terran", { Preset::terranRadio(), {}, {} }, { Preset::terranStandard(), {}, {} }, QString() },
+        { "Vasudan",
+            { Preset::vasudanRadioMix(), Preset::vasudanRadioVoice(), Preset::vasudanRadioSnippets() },
+            { Preset::vasudanStandardMix(), Preset::vasudanStandardVoice(), Preset::vasudanStandardSnippets() },
+            ":/Snippets/Vasudan" },
     };
     return list;
 }
 
 QStringList Project::speciesNames()
 {
-    return { "Terran", "Vasudan" };
+    QStringList names;
+    for (const SpeciesProfile& profile : profiles())
+        names.append(profile.name);
+    return names;
 }
 
 quint64 Project::nextLineId()
@@ -142,11 +180,11 @@ quint64 Project::nextLineId()
     return next++;
 }
 
-const Preset* Project::presetFor(const Line& line) const
+const SpeciesProfile* Project::profileFor(const Line& line)
 {
     for (const SpeciesProfile& profile : profiles())
         if (profile.name == line.species)
-            return line.treatment == Treatment::Radio ? &profile.radio : &profile.standard;
+            return &profile;
     return nullptr;
 }
 
@@ -156,19 +194,43 @@ QString Project::outputPath(const Line& line) const
     return QDir(exportSettings.folder).filePath(line.fileName + extension);
 }
 
+QString Project::audioStamp(const QString& path)
+{
+    const QFileInfo info(path);
+    if (!info.isFile())
+        return QString();
+    return QString("%1/%2").arg(info.size()).arg(info.lastModified().toMSecsSinceEpoch());
+}
+
 QString Project::exportKeyFor(const Line& line) const
 {
-    const Preset* preset = presetFor(line);
-    const QFileInfo audio(line.audioPath);
-    if (!preset || !audio.isFile())
+    return exportKey(line, audioStamp(line.audioPath), exportSettings, placement);
+}
+
+QString Project::exportKey(const Line& line, const QString& audioStamp, const ExportSettings& settings,
+    const PlacementSettings& placement)
+{
+    const SpeciesProfile* profile = profileFor(line);
+    if (!profile || audioStamp.isEmpty())
         return QString();
 
     QCryptographicHash hash(QCryptographicHash::Sha1);
     hash.addData(line.fileName.toUtf8());
-    hash.addData(QByteArray::number(audio.size()) + '/' + QByteArray::number(audio.lastModified().toMSecsSinceEpoch()));
-    hash.addData(QJsonDocument(preset->toJson()).toJson(QJsonDocument::Compact));
-    hash.addData(exportSettings.format == ExportSettings::Format::Wav
-        ? QByteArray("wav") : "ogg" + QByteArray::number(exportSettings.quality));
+    hash.addData(audioStamp.toLatin1());
+    const auto addPreset = [&hash](const Preset& preset) {
+        hash.addData(QJsonDocument(preset.toJson()).toJson(QJsonDocument::Compact));
+    };
+    const SpeciesTreatment& treatment = profile->treatment(line.treatment);
+    addPreset(treatment.mix);
+    if (profile->hasAlienTrack()) {
+        addPreset(treatment.voice);
+        addPreset(treatment.snippets);
+        hash.addData(QByteArray::number(line.voiceStart) + '/' + QByteArray::number(placement.alienGainDb));
+        for (const SnippetPlacement& s : line.snippets)
+            hash.addData((s.snippet + QString("/%1/%2;").arg(s.start).arg(s.gainDb)).toUtf8());
+    }
+    hash.addData(settings.format == ExportSettings::Format::Wav
+        ? QByteArray("wav") : "ogg" + QByteArray::number(settings.quality));
     return QString::fromLatin1(hash.result().toHex());
 }
 

@@ -78,8 +78,14 @@ qt_add_library(QtVoxCore STATIC
     QtVox/Audio/Dsp.h
     QtVox/Audio/Preset.cpp
     QtVox/Audio/Preset.h
+    QtVox/Alien/AutoPlace.cpp
+    QtVox/Alien/AutoPlace.h
+    QtVox/Alien/SnippetPack.cpp
+    QtVox/Alien/SnippetPack.h
     QtVox/Project/LineExport.cpp
     QtVox/Project/LineExport.h
+    QtVox/Project/LineRender.cpp
+    QtVox/Project/LineRender.h
     QtVox/Project/Project.cpp
     QtVox/Project/Project.h
     QtVox/Script/ScriptFile.cpp
@@ -94,6 +100,13 @@ qt_add_resources(QtVoxCore "clips"
     FILES
         QtVox/Clips/MsgIntro.wav
         QtVox/Clips/MsgOutro.wav
+)
+file(GLOB QTVOX_SNIPPETS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/QtVox/Snippets/Vasudan/*.wav")
+qt_add_resources(QtVoxCore "snippets"
+    PREFIX "/"
+    BASE QtVox
+    FILES ${QTVOX_SNIPPETS}
 )
 target_compile_features(QtVoxCore PUBLIC cxx_std_17)
 # Sources include each other by path relative to QtVox/.
@@ -116,6 +129,8 @@ qt_add_library(QtVoxGui STATIC
     QtVox/Models/ImportModel.cpp
     QtVox/Models/LineListModel.cpp
     QtVox/Widgets/ChoiceDelegate.cpp
+    QtVox/Widgets/SnippetEditor.cpp
+    QtVox/Widgets/TimelineView.cpp
     QtVox/Widgets/WaveformView.cpp
     QtVox/Windows/ImportDialog.cpp
     QtVox/Windows/MainWindow.cpp
@@ -125,6 +140,8 @@ qt_add_library(QtVoxGui STATIC
     QtVox/Models/ImportModel.h
     QtVox/Models/LineListModel.h
     QtVox/Widgets/ChoiceDelegate.h
+    QtVox/Widgets/SnippetEditor.h
+    QtVox/Widgets/TimelineView.h
     QtVox/Widgets/WaveformView.h
     QtVox/Windows/ImportDialog.h
     QtVox/Windows/MainWindow.h
@@ -135,6 +152,7 @@ qt_add_library(QtVoxGui STATIC
     QtVox/Forms/MainWindow.ui
     QtVox/Forms/OptionsDialog.ui
     QtVox/Forms/ProjectSettingsDialog.ui
+    QtVox/Forms/SnippetEditor.ui
 )
 # The .ui files live in Forms/, but the headers that include ui_*.h are in Windows/.
 set_target_properties(QtVoxGui PROPERTIES
