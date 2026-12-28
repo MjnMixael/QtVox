@@ -1170,7 +1170,8 @@ void QtVoxTests::windowEditsPresets()
 
     inDialog([&](PresetsDialog& dialog) {
         QSignalSpy ready(&dialog, &PresetsDialog::previewReady);
-        QVERIFY(ready.wait(5000));
+        // It may have finished before this runs
+        QTRY_VERIFY(!dialog.findChild<QLabel*>("previewInfo")->text().isEmpty());
         // Opens on the line's own preset, which is built in and read only
         QCOMPARE(dialog.findChild<QLineEdit*>("nameEdit")->text(), "Terran Radio");
         QVERIFY(!dialog.findChild<StageEditor*>()->isEnabled());
