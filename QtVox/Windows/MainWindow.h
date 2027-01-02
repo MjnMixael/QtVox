@@ -20,6 +20,7 @@ class QBuffer;
 class QMediaPlayer;
 class QMenu;
 class QProgressDialog;
+class QTemporaryDir;
 class QTimer;
 class QUndoStack;
 namespace Ui { class MainWindow; }
@@ -38,9 +39,12 @@ public:
     void addAudioFiles(const QStringList& paths);
     void importScript(const QString& path);
     void matchRecordings(const QString& folder);
-    // Speaks lines into a "speech" folder beside the project
+    // Speaks lines into a "speech" folder beside the project, or a temporary one until it is saved
     void generateSpeech(const QList<int>& rows, LineSpeech::Existing existing);
     void exportRows(const QList<int>& rows, LineExport::Existing existing);
+    bool saveTo(const QString& path);
+    // The first time QtVox runs without a voice
+    void offerVoice();
 
 signals:
     void exportFinished();
@@ -73,7 +77,6 @@ private:
     void onOpen();
     bool save();
     bool saveAs();
-    bool saveTo(const QString& path);
     bool maybeSave();
     void projectReplaced(const QString& path);
 
@@ -95,7 +98,10 @@ private:
     void onSpeechSettings();
     void onSpecies();
     void onPresets();
-    void soundsChanged(const SoundSetup& sounds);
+    bool soundsChanged(const SoundSetup& sounds);
+    // Another QtVox window may have changed them
+    void reloadSounds();
+    void openVoices(const QString& download = QString());
     void onSpeechDone();
     // Nothing long is running
     bool isIdle() const;
@@ -133,6 +139,7 @@ private:
     QMenu* m_folderMenu = nullptr;
     QMenu* m_recentMenu;
     QString m_projectPath;
+    std::unique_ptr<QTemporaryDir> m_draftSpeech;   // Until the project has a place
 
     QFutureWatcher<ExportResult> m_exportWatcher;
     std::shared_ptr<std::atomic_bool> m_exportCancel;

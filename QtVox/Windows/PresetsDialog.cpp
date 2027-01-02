@@ -10,13 +10,13 @@
 
 #include "Project/SoundBundle.h"
 
-PresetsDialog::PresetsDialog(const SoundSetup& setup, const std::optional<Line>& line, const QString& projectFolder,
+PresetsDialog::PresetsDialog(const SoundSetup& setup, const std::optional<Line>& line, const QString& folder,
     QWidget* parent)
     : QDialog(parent)
     , ui(new Ui::PresetsDialog)
     , m_setup(setup)
     , m_line(line)
-    , m_projectFolder(projectFolder)
+    , m_folder(folder)
 {
     ui->setupUi(this);
     ui->splitter->setSizes({ 260, 620 });
@@ -280,7 +280,7 @@ bool PresetsDialog::importFile(const QString& path)
 {
     SoundBundle::Imported imported;
     QString error;
-    if (!SoundBundle::import(path, m_projectFolder, m_setup, imported, &error)) {
+    if (!SoundBundle::import(path, m_folder, m_setup, imported, &error)) {
         QMessageBox::warning(this, tr("Import"), error);
         return false;
     }
@@ -288,7 +288,7 @@ bool PresetsDialog::importFile(const QString& path)
         m_importedFolders.append(imported.folder);
     showPresets(imported.presets.value(0));
     if (imported.presets.isEmpty())
-        QMessageBox::information(this, tr("Import"), tr("This project already has everything in that file."));
+        QMessageBox::information(this, tr("Import"), tr("You already have everything in that file."));
     return true;
 }
 

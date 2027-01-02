@@ -16,8 +16,8 @@ class SpeciesDialog : public QDialog
     Q_OBJECT
 
 public:
-    // Species in use cannot be removed. Imported sounds go in the project folder.
-    SpeciesDialog(const SoundSetup& setup, const QSet<QString>& inUse, const QString& projectFolder,
+    // Species in use cannot be removed. Imported sounds go in the folder.
+    SpeciesDialog(const SoundSetup& setup, const QSet<QString>& inUse, const QString& folder,
         QWidget* parent = nullptr);
     ~SpeciesDialog() override;
 
@@ -51,7 +51,7 @@ private:
     SoundSetup m_setup;
     QStringList m_originalNames;    // One for each species; empty for new ones
     QSet<QString> m_inUse;
-    QString m_projectFolder;
+    QString m_folder;
     QStringList m_importedFolders;
     std::shared_ptr<const SnippetPack> m_pack;  // As it comes, without this species' settings
     bool m_loading = false;

@@ -1,11 +1,14 @@
 #include "Speech/LineSpeech.h"
 
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QSet>
 
 #include <algorithm>
+#include <cmath>
 
 #include "Audio/AudioFile.h"
 #include "Audio/Dsp.h"
@@ -76,14 +79,62 @@ LineSpeech::Plan LineSpeech::plan(const Project& project, const QList<int>& rows
     return plan;
 }
 
-bool LineSpeech::speak(const QString& text, const VoiceSettings& voice, AudioBuffer& audio, QString* error)
+void LineSpeech::setLevel(AudioBuffer& audio)
 {
-    if (!SpeechEngine::current().speak(text, voice, audio, error))
-        return false;
-    // A little quieter if it would clip otherwise
     const double peak = Dsp::peakDb(audio);
     if (peak > -90.0)
         Dsp::applyGain(audio, std::min(RawLoudnessDb - Dsp::loudnessDb(audio), MaxPeakDb - peak));
+}
+
+bool LineSpeech::speak(const QString& text, const VoiceSettings& voice, AudioBuffer& audio, QString* error)
+{
+    // Spoken faster or slower, then stretched back to the right length, which moves the pitch.
+    // Steps of 20 Hz are too small to hear and keep the resampler's tables small.
+    const int rate = qRound(SampleRate * std::pow(2.0, voice.pitch / 12.0) / 20.0) * 20;
+    const double factor = double(rate) / SampleRate;
+    VoiceSettings spoken = voice;
+    spoken.speed /= factor;
+    spoken.pause *= factor;
+    if (!SpeechEngine::current().speak(text, spoken, audio, error))
+        return false;
+    audio = AudioFile::resample(audio, rate);
+    setLevel(audio);
+    return true;
+}
+
+bool LineSpeech::copyAudio(const Project& project, const QString& from, const QString& to,
+    QHash<QString, QString>& copies, QString* error)
+{
+    copies.clear();
+    const QString source = QDir::cleanPath(from);
+    const auto fail = [&](const QString& path, const QString& reason) {
+        for (const QString& copy : std::as_const(copies))
+            QFile::remove(copy);
+        copies.clear();
+        if (error)
+            *error = tr("Cannot write %1: %2").arg(QDir::toNativeSeparators(path), reason);
+        return false;
+    };
+    for (const Line& line : project.lines) {
+        const QFileInfo info(line.audioPath);
+        // Files deleted since then stay missing
+        if (line.audioPath.isEmpty() || copies.contains(line.audioPath) || info.absolutePath() != source || !info.isFile())
+            continue;
+        if (!QDir().mkpath(to))
+            return fail(to, tr("The folder cannot be created."));
+        QString target;
+        for (int n = 1; target.isEmpty() || QFileInfo::exists(target); ++n)
+            target = QDir::cleanPath(QDir(to).filePath(
+                info.completeBaseName() + (n == 1 ? QString() : QString("_%1").arg(n)) + '.' + info.suffix()));
+        QFile file(line.audioPath);
+        if (!file.copy(target))
+            return fail(target, file.errorString());
+        copies.insert(line.audioPath, target);
+        // Exported lines would look changed with another time
+        QFile copy(target);
+        if (copy.open(QIODevice::ReadWrite))
+            copy.setFileTime(info.lastModified(), QFileDevice::FileModificationTime);
+    }
     return true;
 }
 

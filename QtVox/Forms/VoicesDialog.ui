@@ -19,7 +19,7 @@
      <item>
       <widget class="QPushButton" name="listButton">
        <property name="text">
-        <string>&amp;Get List</string>
+        <string>&amp;Get All Voices</string>
        </property>
        <property name="toolTip">
         <string>Get the list of Piper voices from huggingface.co</string>
@@ -110,6 +110,29 @@
    </item>
    <item>
     <layout class="QHBoxLayout" name="voiceButtons">
+     <item>
+      <widget class="QPushButton" name="playButton">
+       <property name="text">
+        <string>&amp;Play Sample</string>
+       </property>
+       <property name="toolTip">
+        <string>Hear a voice before downloading it</string>
+       </property>
+       <property name="autoDefault">
+        <bool>false</bool>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QComboBox" name="effectCombo">
+       <property name="toolTip">
+        <string>How the sample is processed</string>
+       </property>
+       <property name="sizeAdjustPolicy">
+        <enum>QComboBox::AdjustToContents</enum>
+       </property>
+      </widget>
+     </item>
      <item>
       <widget class="QPushButton" name="downloadButton">
        <property name="text">

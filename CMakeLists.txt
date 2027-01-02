@@ -102,6 +102,8 @@ qt_add_library(QtVoxCore STATIC
     QtVox/Dependencies/piper/piper.h
     QtVox/Project/SoundBundle.cpp
     QtVox/Project/SoundBundle.h
+    QtVox/Project/SoundLibrary.cpp
+    QtVox/Project/SoundLibrary.h
     QtVox/Project/SoundSetup.cpp
     QtVox/Project/SoundSetup.h
     QtVox/Script/ScriptFile.cpp
@@ -116,6 +118,7 @@ qt_add_resources(QtVoxCore "clips"
     FILES
         QtVox/Clips/MsgIntro.wav
         QtVox/Clips/MsgOutro.wav
+        QtVox/Voices/recommended.json
 )
 file(GLOB QTVOX_SNIPPETS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/QtVox/Snippets/Vasudan/*.wav")

@@ -87,6 +87,18 @@ void LineListModel::setAudio(int row, const QString& path, const QString& speech
     lineEdited(row);
 }
 
+void LineListModel::moveAudio(const QHash<QString, QString>& paths)
+{
+    for (int row = 0; row < rowCount(); ++row) {
+        Line& line = m_project->lines[size_t(row)];
+        const auto it = paths.constFind(line.audioPath);
+        if (it == paths.constEnd())
+            continue;
+        line.audioPath = it.value();
+        updateRow(row);
+    }
+}
+
 void LineListModel::setSpeech(int row, const QString& spokenText, const std::optional<VoiceSettings>& voice)
 {
     Line& line = m_project->lines[size_t(row)];

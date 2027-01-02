@@ -39,6 +39,8 @@
 #include <QTableView>
 #include <QTabWidget>
 #include <QTableWidget>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QtEndian>
@@ -59,6 +61,7 @@
 #include "Project/Project.h"
 #include "Script/ScriptFile.h"
 #include "Project/SoundBundle.h"
+#include "Project/SoundLibrary.h"
 #include "Script/ScriptImport.h"
 #include "Speech/LineSpeech.h"
 #include "Speech/SpeechEngine.h"
@@ -161,9 +164,21 @@ private slots:
     void readsVoiceCatalog();
     void plansSpeech();
     void limits();
+    void init();
     void savesSounds();
+    void sharesSoundsBetweenProjects();
+    void adoptsSounds();
+    void recommendsVoices();
+    void changesPitch();
+    void windowPlaysSamples();
+    void windowOffersVoice();
+    void windowSharesSounds();
     void exportsRatesAndFolders();
     void windowSortsFolders();
+    void windowOpensChoices();
+    void windowClosesWithListOpen_data();
+    void windowClosesWithListOpen();
+    void windowSpeaksUnsaved();
     void combinesPacks();
     void sharesSpecies();
     void windowEditsPresets();
@@ -194,6 +209,308 @@ void QtVoxTests::initTestCase()
     Theme::apply(Theme::Mode::Dark);
     QVERIFY(QDir(m_dir.path()).mkpath("audio/briefing"));
     QStandardPaths::setTestModeEnabled(true);
+}
+
+// Species, presets, and voices chosen in one test would carry over to the next
+void QtVoxTests::init()
+{
+    SoundLibrary::setFolder(path("library"));
+    QDir(path("library")).removeRecursively();
+    QSettings().remove("speech");
+}
+
+void QtVoxTests::sharesSoundsBetweenProjects()
+{
+    QString warning;
+    SoundSetup library = SoundLibrary::load(&warning);
+    QCOMPARE(library.speciesNames(), QStringList({ "Terran", "Vasudan" }));
+    QVERIFY(warning.isEmpty());
+    SpeciesProfile alien = SoundSetup::builtInSpecies()[1];
+    alien.name = "Ancient";
+    alien.radio.mix = "Mine";
+    library.presets = { Preset{ "Mine", { { LimiterStage() } } }, Preset{ "Other", {} } };
+    library.species.append(alien);
+    QVERIFY(SoundLibrary::save(library));
+    SoundSetup loaded = SoundLibrary::load(&warning);
+    QVERIFY(warning.isEmpty());
+    QVERIFY(loaded.species[2].toJson() == alien.toJson());
+    QCOMPARE(loaded.presetNames().mid(loaded.presetNames().size() - 2), QStringList({ "Mine", "Other" }));
+
+    // A project file only carries what its lines use
+    Project project;
+    project.sounds = loaded;
+    project.usesLibrary = true;
+    project.lines.resize(1);
+    QVERIFY(project.save(path("carry.qtvox")));
+    Project back;
+    QVERIFY(back.load(path("carry.qtvox")) && back.usesLibrary);
+    QCOMPARE(back.sounds.speciesNames().size(), 2);
+    QVERIFY(back.sounds.presets.isEmpty());
+    project.lines[0].species = "Ancient";
+    QVERIFY(project.save(path("carry.qtvox")));
+    QVERIFY(back.load(path("carry.qtvox")));
+    QCOMPARE(back.sounds.speciesNames().last(), "Ancient");
+    QCOMPARE(back.sounds.presets.size(), 1);
+
+    // A damaged file is kept and not fatal
+    QFile file(path("library/sounds.json"));
+    QVERIFY(file.open(QIODevice::WriteOnly) && file.write("{\"app\":") > 0);
+    file.close();
+    loaded = SoundLibrary::load(&warning);
+    QCOMPARE(loaded.species.size(), 2);
+    QVERIFY(warning.contains("sounds-unread-1.json") && QFile::exists(path("library/sounds-unread-1.json")));
+}
+
+void QtVoxTests::adoptsSounds()
+{
+    SpeciesProfile alien = SoundSetup::builtInSpecies()[1];
+    alien.name = "Ancient";
+    alien.radio.mix = "Mine";
+    Project project;
+    project.usesLibrary = true;
+    project.sounds.presets = { Preset{ "Mine", { { LimiterStage{ -3, 100 } } } } };
+    project.sounds.species.append(alien);
+    project.lines.resize(1);
+    project.lines[0].species = "Ancient";
+    project.speech.voices["Ancient"].voice = "creaky";
+
+    // From another computer: added with its presets
+    SoundSetup library;
+    Project copy = project;
+    SoundLibrary::Adopted adopted = SoundLibrary::adopt(copy, library);
+    QCOMPARE(adopted.added, QStringList("Ancient"));
+    QCOMPARE(library.presets.size(), 1);
+    QVERIFY(copy.sounds.profile("Ancient") && copy.usesLibrary);
+
+    // In the library already: the library's is used
+    library.presets[0].stages[0].settings = LimiterStage{ -9, 100 };
+    copy = project;
+    adopted = SoundLibrary::adopt(copy, library);
+    QVERIFY(adopted.added.isEmpty());
+    QCOMPARE(std::get<LimiterStage>(copy.sounds.preset("Mine")->stages[0].settings).ceilingDb, -9.0);
+
+    // A species new to the library whose preset name is taken by something else
+    library.species.removeLast();
+    copy = project;
+    SoundLibrary::adopt(copy, library);
+    QCOMPARE(copy.sounds.profile("Ancient")->radio.mix, "Mine (2)");
+    QCOMPARE(std::get<LimiterStage>(copy.sounds.preset("Mine (2)")->stages[0].settings).ceilingDb, -3.0);
+
+    // Files that are not here
+    Project away = project;
+    away.sounds.species[2].packs = QStringList{ path("not here") };
+    library = SoundSetup();
+    adopted = SoundLibrary::adopt(away, library);
+    QCOMPARE(adopted.missing, QStringList("Ancient"));
+    QCOMPARE(library.species.size(), 2);
+    QCOMPARE(away.lines[0].species, "Ancient");
+    QVERIFY(away.soundFor(away.lines[0]).problem.contains("Ancient"));
+
+    // Older projects had their own. The first to change a built-in species becomes the library's...
+    Project older;
+    older.sounds.species[1].placement.lead = 0.4;
+    older.sounds.presets = { Preset{ "Spare", {} } };
+    older.lines.resize(1);
+    older.lines[0].species = "Vasudan";
+    older.speech.voices["Vasudan"].voice = "deep";
+    library = SoundSetup();
+    copy = older;
+    adopted = SoundLibrary::adopt(copy, library);
+    QVERIFY(adopted.added.isEmpty());
+    QCOMPARE(library.species.size(), 2);
+    QCOMPARE(library.profile("Vasudan")->placement.lead, 0.4);
+    QVERIFY(library.preset("Spare"));
+    // ...and the next is kept beside it, once, however often it is opened
+    older.sounds.species[1].placement.lead = 0.7;
+    for (int i = 0; i < 2; ++i) {
+        copy = older;
+        adopted = SoundLibrary::adopt(copy, library);
+        QCOMPARE(library.speciesNames(), QStringList({ "Terran", "Vasudan", "Vasudan (2)" }));
+        QCOMPARE(copy.lines[0].species, "Vasudan (2)");
+        QCOMPARE(copy.soundFor(copy.lines[0]).placement.lead, 0.7);
+        QCOMPARE(copy.speech.voices["Vasudan (2)"].voice, "deep");
+        QCOMPARE(library.presets.size(), 1);
+    }
+}
+
+void QtVoxTests::windowSharesSounds()
+{
+    // Made without a project, and there in the next window
+    {
+        MainWindow window;
+        window.show();
+        bool ran = false;
+        QTimer::singleShot(200, qApp, [&] {
+            auto* dialog = qobject_cast<SpeciesDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            dialog->findChild<QPushButton*>("newButton")->click();
+            auto* name = dialog->findChild<QLineEdit*>("nameEdit");
+            name->setText("Shivan");
+            emit name->editingFinished();
+            ran = true;
+            dialog->accept();
+        });
+        window.findChild<QAction*>("actionSpecies")->trigger();
+        QVERIFY(ran);
+        QVERIFY(!window.isWindowModified());    // It is not part of the project
+    }
+    Project other;
+    other.lines.resize(1);
+    QVERIFY(other.save(path("other.qtvox")));
+    MainWindow window;
+    window.openProject(path("other.qtvox"));
+    auto* model = window.findChild<LineListModel*>();
+    const auto choices = [&] {
+        return model->index(0, LineListModel::Species).data(LineListModel::ChoicesRole).toStringList();
+    };
+    QCOMPARE(choices().last(), "Shivan");
+    QVERIFY(model->setData(model->index(0, LineListModel::Species), "Shivan"));
+    QVERIFY(window.saveTo(path("other.qtvox")));
+    // Somewhere without it
+    QVERIFY(QDir(path("library")).removeRecursively());
+    window.openProject(path("other.qtvox"));
+    QCOMPARE(choices().last(), "Shivan");
+    QVERIFY(QFile::exists(path("library/sounds.json")));
+}
+
+void QtVoxTests::changesPitch()
+{
+    // Like Piper, a faster voice gives less audio at the same pitch
+    class ToneEngine : public SpeechEngine
+    {
+    public:
+        QString problem() override { return QString(); }
+        bool speak(const QString&, const VoiceSettings& settings, AudioBuffer& audio, QString*) override
+        {
+            audio.resize(size_t(SampleRate * (2.0 / settings.speed + settings.pause)));
+            for (size_t i = 0; i < audio.size(); ++i)
+                audio[i] = float(0.3 * std::sin(2 * 3.14159265358979 * 400 * double(i) / SampleRate));
+            return true;
+        }
+    };
+    SpeechEngine::replace(std::make_unique<ToneEngine>());
+    const auto restore = qScopeGuard([] { SpeechEngine::replace(nullptr); });
+    for (const double pitch : { 0.0, -12.0, -3.5, 2.0, 12.0 }) {
+        VoiceSettings voice;
+        voice.pitch = pitch;
+        voice.speed = 0.8;
+        AudioBuffer audio;
+        QVERIFY(LineSpeech::speak("x", voice, audio, nullptr));
+        const double seconds = double(audio.size()) / SampleRate;
+        QVERIFY2(std::abs(seconds - 2.7) < 0.01, qPrintable(QString::number(seconds)));
+        int crossings = 0;
+        for (size_t i = 1; i < audio.size(); ++i)
+            crossings += audio[i - 1] < 0 && audio[i] >= 0;
+        const double wanted = 400 * std::pow(2.0, pitch / 12);
+        QVERIFY2(std::abs(crossings / seconds / wanted - 1) < 0.005, qPrintable(QString("%1: %2").arg(pitch).arg(crossings / seconds)));
+    }
+    // Existing speech stays up to date
+    VoiceSettings voice;
+    QVERIFY(!voice.toJson().contains("pitch"));
+    voice.pitch = -2.5;
+    QVERIFY(VoiceSettings::fromJson(voice.toJson()) == voice);
+}
+
+void QtVoxTests::recommendsVoices()
+{
+    const QList<RecommendedVoice>& voices = VoiceLibrary::recommended();
+    QCOMPARE(voices.size(), 7);
+    for (const RecommendedVoice& voice : voices) {
+        QVERIFY(!voice.note.isEmpty() && !voice.license().isEmpty());
+        QVERIFY(voice.offer.size() > 50000000);
+        QVERIFY(voice.offer.sampleUrl.startsWith("https://") && voice.offer.sampleUrl.endsWith("/samples/speaker_0.mp3"));
+        for (const VoiceOffer::File& file : voice.offer.files)
+            QCOMPARE(file.md5.size(), 32);
+    }
+}
+
+void QtVoxTests::windowPlaysSamples()
+{
+    writeAudio("audio/sample.wav", 3.0, 600);
+    QFile file(path("audio/sample.wav"));
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    const QByteArray body = file.readAll();
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    int requests = 0;
+    connect(&server, &QTcpServer::newConnection, &server, [&] {
+        QTcpSocket* socket = server.nextPendingConnection();
+        connect(socket, &QTcpSocket::readyRead, socket, [&, socket] {
+            const QByteArray request = socket->readAll();
+            if (!request.startsWith("GET"))
+                return;
+            const bool found = request.contains("good");
+            if (found)
+                ++requests;
+            socket->write(found ? "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" + body
+                                : QByteArray("HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"));
+            socket->disconnectFromHost();
+        });
+    });
+    const QString base = QString("http://127.0.0.1:%1/").arg(server.serverPort());
+    VoiceOffer good;
+    good.name = "aa-good";
+    good.languageCode = "en_GB";
+    good.sampleUrl = base + "good.mp3";
+    VoiceOffer bad = good;
+    bad.name = "bb-bad";
+    bad.sampleUrl = base + "gone.mp3";
+
+    VoicesDialog dialog;
+    dialog.show();
+    // Something to hear before the list is fetched
+    auto* list = dialog.findChild<QListWidget*>("voiceList");
+    auto* combo = dialog.findChild<QComboBox*>("languageCombo");
+    auto* play = dialog.findChild<QPushButton*>("playButton");
+    combo->setCurrentIndex(0);
+    QCOMPARE(list->count(), 7);
+    QVERIFY(list->item(0)->text().contains("en_US-ryan-medium"));
+    QVERIFY(play->isEnabled());
+    QVERIFY(dialog.findChild<QPushButton*>("downloadButton")->isEnabled());     // Its license came with QtVox
+    screenshot(dialog, "voices_recommended");
+
+    dialog.setOffers({ good, bad });
+    QCOMPARE(list->count(), 2);
+    list->setCurrentRow(0);
+    AudioBuffer heard;
+    int prepared = 0;
+    connect(&dialog, &VoicesDialog::samplePrepared, this, [&](const AudioBuffer& audio) { heard = audio; ++prepared; });
+    play->click();
+    QTRY_COMPARE(prepared, 1);
+    QVERIFY(std::abs(double(heard.size()) / SampleRate - 3.0) < 0.1);
+    QTRY_VERIFY(play->isEnabled());
+    const AudioBuffer plain = heard;
+    // With the effect, and without getting it again
+    dialog.findChild<QComboBox*>("effectCombo")->setCurrentIndex(1);
+    play->click();
+    QTRY_COMPARE(prepared, 2);
+    QVERIFY(heard.size() > plain.size() && heard != plain);
+    QCOMPARE(requests, 1);
+    list->setCurrentRow(1);
+    QTRY_VERIFY(play->isEnabled());
+    play->click();
+    QTRY_COMPARE(prepared, 3);
+    QVERIFY(heard.empty());
+    QVERIFY(dialog.findChild<QLabel*>("message")->text().contains("Could not get the sample"));
+    QVERIFY(play->isEnabled());
+}
+
+void QtVoxTests::windowOffersVoice()
+{
+    SpeechEngine::replace(std::make_unique<FakeEngine>());
+    VoiceLibrary::setFolder(path("no voices"));
+    const auto restore = qScopeGuard([] { SpeechEngine::replace(nullptr); VoiceLibrary::setFolder(QString()); });
+    MainWindow window;
+    window.show();
+    QString message;
+    closeNextMessageBox(&message);
+    window.offerVoice();
+    QVERIFY(message.contains("en_US-ryan-medium") && message.contains("MB") && message.contains("CC BY-NC-SA 4.0")
+        && message.contains("Non-commercial"));
+    // Only once
+    message.clear();
+    window.offerVoice();
+    QVERIFY(message.isEmpty());
 }
 
 void QtVoxTests::writeAudio(const QString& name, double seconds, double frequency)
@@ -947,6 +1264,228 @@ void QtVoxTests::exportsRatesAndFolders()
         QVERIFY(Project::voiceFolders().contains(ScriptImport::voiceFolder(section)));
 }
 
+void QtVoxTests::windowOpensChoices()
+{
+    Project setup;
+    for (const char* name : { "one", "two", "three" }) {
+        Line line;
+        line.fileName = name;
+        setup.lines.push_back(line);
+    }
+    QVERIFY(setup.save(path("choices.qtvox")));
+    MainWindow window;
+    window.resize(1100, 600);
+    window.show();
+    window.openProject(path("choices.qtvox"));
+    auto* table = window.findChild<QTableView*>("lineTable");
+    const auto at = [&](int row, int column) {
+        return table->visualRect(table->model()->index(row, column)).center();
+    };
+    const auto click = [&](int row, int column, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+        QTest::mouseClick(table->viewport(), Qt::LeftButton, modifiers, at(row, column));
+        QTest::qWait(50);
+    };
+    const auto editors = [&] { return table->viewport()->findChildren<QComboBox*>().size(); };
+    const auto popup = [] { return QApplication::activePopupWidget(); };
+
+    // One click opens the list, and picking from it is the whole edit
+    click(1, LineListModel::Species);
+    QTRY_VERIFY(popup());
+    auto* combo = table->viewport()->findChild<QComboBox*>();
+    QVERIFY(combo && combo->view()->isVisible());
+    QCOMPARE(combo->currentText(), "Terran");
+    screenshot(window, "choices_open");
+    QTest::keyClick(combo->view(), Qt::Key_Down);
+    QTest::keyClick(combo->view(), Qt::Key_Return);
+    QTRY_COMPARE(editors(), 0);
+    QVERIFY(!popup());
+    QCOMPARE(cell(window, 1, LineListModel::Species), "Vasudan");
+    QCOMPARE(cell(window, 0, LineListModel::Species), "Terran");
+
+    // Again on the same cell, now with the mouse
+    click(1, LineListModel::Species);
+    QTRY_VERIFY(popup());
+    combo = table->viewport()->findChild<QComboBox*>();
+    QVERIFY(combo);
+    QCOMPARE(combo->currentText(), "Vasudan");
+    QTest::qWait(QApplication::doubleClickInterval());  // The list ignores a release right after it opens
+    const QPoint first = combo->view()->visualRect(combo->model()->index(0, 0)).center();
+    QTest::mouseMove(combo->view()->viewport(), first);
+    QTest::mouseClick(combo->view()->viewport(), Qt::LeftButton, Qt::NoModifier, first);
+    QTRY_COMPARE(editors(), 0);
+    QCOMPARE(cell(window, 1, LineListModel::Species), "Terran");
+
+    // Closing it without a choice changes nothing and leaves no combo box behind
+    click(2, LineListModel::TreatmentColumn);
+    QTRY_VERIFY(popup());
+    combo = table->viewport()->findChild<QComboBox*>();
+    QVERIFY(combo);
+    QTest::keyClick(combo->view(), Qt::Key_Escape);
+    QTRY_COMPARE(editors(), 0);
+    QCOMPARE(cell(window, 2, LineListModel::TreatmentColumn), "Radio");
+
+    // Selecting several lines, or clicking other cells, does not open anything
+    click(0, LineListModel::TreatmentColumn, Qt::ControlModifier);
+    click(1, LineListModel::TreatmentColumn, Qt::ShiftModifier);
+    QVERIFY(!popup() && editors() == 0);
+    click(0, LineListModel::Status);
+    click(0, LineListModel::FileName);
+    QVERIFY(!popup());
+    QTest::mousePress(table->viewport(), Qt::LeftButton, Qt::NoModifier, at(0, LineListModel::Species));
+    QTest::mouseMove(table->viewport(), at(2, LineListModel::Species));
+    QTest::mouseRelease(table->viewport(), Qt::LeftButton, Qt::NoModifier, at(2, LineListModel::Species));
+    QTest::qWait(50);
+    QVERIFY(!popup() && editors() == 0);
+}
+
+void QtVoxTests::windowClosesWithListOpen_data()
+{
+    QTest::addColumn<int>("wait");
+    for (const int ms : { 0, 1, 5, 20, 200 })
+        QTest::addRow("%d ms", ms) << ms;
+}
+
+void QtVoxTests::windowClosesWithListOpen()
+{
+    QFETCH(int, wait);
+    Project setup;
+    setup.lines.resize(2);
+    QVERIFY(setup.save(path("closing.qtvox")));
+    {
+        MainWindow window;
+        window.show();
+        window.openProject(path("closing.qtvox"));
+        auto* table = window.findChild<QTableView*>("lineTable");
+        QTest::mouseClick(table->viewport(), Qt::LeftButton, Qt::NoModifier,
+            table->visualRect(table->model()->index(0, LineListModel::Species)).center());
+        QTest::qWait(wait);
+        // Another project can replace the lines under an open list too
+        if (wait == 20)
+            window.openProject(path("closing.qtvox"));
+    }
+    QTest::qWait(50);
+}
+
+void QtVoxTests::windowSpeaksUnsaved()
+{
+    SpeechEngine::replace(std::make_unique<FakeEngine>());
+    const auto restore = qScopeGuard([] { SpeechEngine::replace(nullptr); });
+    QVERIFY(QDir(m_dir.path()).mkpath("draft/speech"));
+    writeAudio("draft/speech/line_001.wav", 0.3);   // Someone else's, in the way
+    const auto original = [&] {
+        QFile file(path("draft/speech/line_001.wav"));
+        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+    };
+    const QByteArray before = original();
+
+    QString draft;
+    {
+        MainWindow window;
+        window.show();
+        auto* model = window.findChild<LineListModel*>();
+        const auto audio = [&](int row) {
+            return QDir::fromNativeSeparators(model->index(row, LineListModel::Audio).data(Qt::ToolTipRole).toString());
+        };
+        for (int row = 0; row < 2; ++row) {
+            window.findChild<QAction*>("actionAddLine")->trigger();
+            QVERIFY(model->setData(model->index(row, LineListModel::Text), "Good hunting, pilots."));
+        }
+        // A voice, without going through the window for it
+        QVERIFY(QDir().mkpath(VoiceLibrary::folder()));
+        bool chosen = false;
+        QTimer::singleShot(200, qApp, [&] {
+            auto* dialog = qobject_cast<SpeechSettingsDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            for (auto* combo : dialog->findChildren<QComboBox*>())
+                if (combo->count() > 1)
+                    combo->setCurrentIndex(combo->count() - 1);
+            chosen = true;
+            dialog->accept();
+        });
+        for (const char* name : { "fake-a", "fake-many" }) {
+            QFile voice(QDir(VoiceLibrary::folder()).filePath(QString(name) + ".onnx"));
+            QFile config(voice.fileName() + ".json");
+            QVERIFY(voice.open(QIODevice::WriteOnly) && config.open(QIODevice::WriteOnly));
+            config.write(QByteArray(name) == "fake-many" ? R"({"num_speakers":2,"speaker_id_map":{"ann":0,"bob":1}})" : R"({"num_speakers":1})");
+        }
+        window.findChild<QAction*>("actionSpeechSettings")->trigger();
+        QVERIFY(chosen);
+
+        // Nothing is asked
+        QSignalSpy spoken(&window, &MainWindow::speechFinished);
+        window.generateSpeech({ 0, 1 }, LineSpeech::Existing::Needed);
+        QVERIFY(spoken.wait(10000));
+        QCOMPARE(cell(window, 0, LineListModel::Status), "Ready");
+        draft = QFileInfo(audio(0)).absolutePath();
+        QVERIFY(QFile::exists(audio(0)) && !draft.startsWith(m_dir.path()));
+        // A second take goes over the first
+        window.generateSpeech({ 0 }, LineSpeech::Existing::Replace);
+        QVERIFY(spoken.wait(10000));
+        QCOMPARE(QDir(draft).entryList(QDir::Files).size(), 2);
+
+        // A failed save changes nothing
+        const QString drafted = audio(0);
+        QVERIFY(QDir(m_dir.path()).mkpath("draft/taken.qtvox"));
+        QString message;
+        closeNextMessageBox(&message);
+        QVERIFY(!window.saveTo(path("draft/taken.qtvox")));
+        QVERIFY(!message.isEmpty());
+        QCOMPARE(audio(0), drafted);
+        QVERIFY(QFile::exists(drafted));
+        QCOMPARE(QDir(path("draft/speech")).entryList(QDir::Files), QStringList("line_001.wav"));
+
+        const QDateTime made = QFileInfo(drafted).lastModified();
+        QVERIFY(window.saveTo(path("draft/job.qtvox")));
+        QCOMPARE(audio(0), path("draft/speech/line_001_2.wav"));
+        QCOMPARE(audio(1), path("draft/speech/line_002.wav"));
+        QCOMPARE(QFileInfo(audio(0)).lastModified(), made);
+        QCOMPARE(cell(window, 0, LineListModel::Status), "Ready");
+        QCOMPARE(original(), before);
+        QVERIFY(!QFileInfo::exists(draft));
+        QVERIFY(!window.isWindowModified());
+        Project saved;
+        QVERIFY(saved.load(path("draft/job.qtvox")));
+        QCOMPARE(saved.lines[0].audioPath, path("draft/speech/line_001_2.wav"));
+        QVERIFY(!saved.lines[0].speechKey.isEmpty());
+
+        // From now on it goes straight to the project's folder
+        window.generateSpeech({ 1 }, LineSpeech::Existing::Replace);
+        QVERIFY(spoken.wait(10000));
+        QCOMPARE(audio(1), path("draft/speech/line_002.wav"));
+        window.saveTo(path("draft/job.qtvox"));
+
+        // Dropping an unsaved project deletes its speech, after a warning
+        window.findChild<QAction*>("actionNew")->trigger();
+        window.findChild<QAction*>("actionAddLine")->trigger();
+        QVERIFY(model->setData(model->index(0, LineListModel::Text), "Good hunting, pilots."));
+        chosen = false;
+        QTimer::singleShot(200, qApp, [&] {
+            auto* dialog = qobject_cast<SpeechSettingsDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            for (auto* combo : dialog->findChildren<QComboBox*>())
+                if (combo->count() > 1)
+                    combo->setCurrentIndex(combo->count() - 1);
+            chosen = true;
+            dialog->accept();
+        });
+        window.findChild<QAction*>("actionSpeechSettings")->trigger();
+        window.generateSpeech({ 0 }, LineSpeech::Existing::Needed);
+        QVERIFY(spoken.wait(10000));
+        draft = QFileInfo(audio(0)).absolutePath();
+        QVERIFY(QFileInfo::exists(draft));
+        QTimer::singleShot(200, qApp, [&message] {
+            auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            QVERIFY(box);
+            message = box->informativeText();
+            box->button(QMessageBox::Discard)->click();
+        });
+        window.findChild<QAction*>("actionNew")->trigger();
+        QVERIFY(message.contains("deleted"));
+        QVERIFY(!QFileInfo::exists(draft));
+        QCOMPARE(model->rowCount(), 0);
+    }
+}
+
 void QtVoxTests::windowSortsFolders()
 {
     QVERIFY(QDir(m_dir.path()).mkpath("audio/debriefing"));
@@ -1240,8 +1779,10 @@ void QtVoxTests::windowEditsPresets()
     window.findChild<QAction*>("actionSave")->trigger();
     Project saved;
     QVERIFY(saved.load(path("presets.qtvox")));
-    QCOMPARE(saved.sounds.presetNames().last(), "Tame Radio");
-    QCOMPARE(std::get<LimiterStage>(saved.sounds.presets[0].stages[4].settings).ceilingDb, -20.0);
+    QVERIFY(saved.sounds.presets.isEmpty());    // None of its lines use it
+    const SoundSetup library = SoundLibrary::load();
+    QCOMPARE(library.presetNames().last(), "Tame Radio");
+    QCOMPARE(std::get<LimiterStage>(library.presets[0].stages[4].settings).ceilingDb, -20.0);
 }
 
 void QtVoxTests::windowEditsSpecies()
@@ -1718,6 +2259,12 @@ void QtVoxTests::speaksWithPiper()
     voice.variation = 0;
     const double normal = seconds(voice);
     QVERIFY2(normal > 1.5 && normal < 6.0, qPrintable(QString::number(normal)));
+    for (const double pitch : { -4.0, 4.0 }) {
+        voice.pitch = pitch;
+        const double shifted = seconds(voice);
+        QVERIFY2(std::abs(shifted / normal - 1) < 0.12, qPrintable(QString("%1 %2").arg(shifted).arg(normal)));
+    }
+    voice.pitch = 0;
     voice.speed = 0.5;
     QVERIFY(seconds(voice) > normal * 1.5);
     voice.speed = 1.0;

@@ -115,7 +115,7 @@ bool SoundSetup::isBuiltInPreset(const QString& name)
 
 const Preset* SoundSetup::preset(const QString& name) const
 {
-    // The project's own come first, so a later version that builds in the same name
+    // The user's own come first, so a later version that builds in the same name
     // does not change how it sounds
     for (const QList<Preset>* list : { &presets, &builtInPresets() })
         for (const Preset& preset : *list)
@@ -137,7 +137,7 @@ LineSound SoundSetup::sound(const QString& speciesName, Treatment treatment) con
     LineSound sound;
     const SpeciesProfile* found = profile(speciesName);
     if (!found) {
-        sound.problem = tr("This project has no species \"%1\".").arg(speciesName);
+        sound.problem = tr("QtVox has no species \"%1\". Add or import it in Tools > Species.").arg(speciesName);
         return sound;
     }
     const auto look = [this, &sound](const QString& name, Preset& result) {
@@ -146,7 +146,7 @@ LineSound SoundSetup::sound(const QString& speciesName, Treatment treatment) con
         if (const Preset* known = preset(name))
             result = *known;
         else
-            sound.problem = tr("This project has no preset \"%1\".").arg(name);
+            sound.problem = tr("QtVox has no preset \"%1\". Add or import it in Tools > Presets.").arg(name);
     };
     const SpeciesTreatment& names = found->treatment(treatment);
     look(names.mix, sound.mix);
@@ -190,6 +190,27 @@ QStringList SoundSetup::usersOf(const QString& preset) const
                 names.append(profile.name);
     names.removeDuplicates();
     return names;
+}
+
+SoundSetup SoundSetup::usedBy(const QSet<QString>& names) const
+{
+    SoundSetup used;
+    for (const SpeciesProfile& profile : species) {
+        if (!names.contains(profile.name))
+            continue;
+        const auto same = std::find_if(used.species.begin(), used.species.end(),
+            [&profile](const SpeciesProfile& p) { return p.name == profile.name; });
+        if (same != used.species.end())
+            *same = profile;
+        else
+            used.species.append(profile);
+    }
+    for (const Preset& preset : presets) {
+        const QStringList users = usersOf(preset.name);
+        if (std::any_of(users.begin(), users.end(), [&names](const QString& user) { return names.contains(user); }))
+            used.presets.append(preset);
+    }
+    return used;
 }
 
 QString SoundSetup::freePresetName(const QString& name) const

@@ -20,9 +20,9 @@ struct Imported {
 };
 
 // Adds what is in the file. Never replaces anything: names that are taken get a number.
-// Audio goes in a new folder inside projectFolder/sounds. Leaves the setup and the disk
+// Audio goes in a new folder inside parent/sounds. Leaves the setup and the disk
 // as they were on failure.
-bool import(const QString& path, const QString& projectFolder, SoundSetup& setup, Imported& imported,
+bool import(const QString& path, const QString& parent, SoundSetup& setup, Imported& imported,
     QString* error = nullptr);
 
 } // namespace SoundBundle

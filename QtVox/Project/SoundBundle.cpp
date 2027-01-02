@@ -114,7 +114,7 @@ bool SoundBundle::save(const QString& path, const SoundSetup& setup, const QStri
     return true;
 }
 
-bool SoundBundle::import(const QString& path, const QString& projectFolder, SoundSetup& setup, Imported& imported,
+bool SoundBundle::import(const QString& path, const QString& parent, SoundSetup& setup, Imported& imported,
     QString* error)
 {
     QByteArray data;
@@ -133,13 +133,13 @@ bool SoundBundle::import(const QString& path, const QString& projectFolder, Soun
         if (!isSafe(it.key().toString()))
             return fail(error, tr("%1 holds a file QtVox will not unpack: %2")
                 .arg(QDir::toNativeSeparators(path), it.key().toString()));
-    if (!files.isEmpty() && projectFolder.isEmpty())
-        return fail(error, tr("Save the project first. The sounds in this file are kept in a folder beside it."));
+    if (!files.isEmpty() && parent.isEmpty())
+        return fail(error, tr("There is no folder for the sounds in this file."));
 
     // Read everything before touching the disk
     Imported result;
     if (!files.isEmpty()) {
-        const QDir sounds(QDir(projectFolder).filePath("sounds"));
+        const QDir sounds(QDir(parent).filePath("sounds"));
         QString base = QFileInfo(path).completeBaseName();
         if (!Project::fileNameProblem(base).isEmpty())
             base = "imported";

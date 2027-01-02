@@ -2,6 +2,7 @@
 #include <QFileInfo>
 #include <QIcon>
 #include <QMediaPlayer>
+#include <QTimer>
 
 #include <cstdio>
 
@@ -45,5 +46,6 @@ int main(int argc, char* argv[])
     if (arguments.size() > 1)
         window.openProject(QFileInfo(arguments[1]).absoluteFilePath());
 
+    QTimer::singleShot(0, &window, &MainWindow::offerVoice);
     return app.exec();
 }

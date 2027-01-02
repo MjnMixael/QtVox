@@ -36,6 +36,7 @@ VoiceSettings VoiceSettingsWidget::settings() const
     settings.voice = ui->voiceCombo->currentData().toString();
     settings.speaker = std::max(0, ui->speakerCombo->currentIndex());
     settings.speed = ui->speedSpin->value() / 100.0;
+    settings.pitch = ui->pitchSpin->value();
     settings.variation = ui->variationSpin->value() / 100.0;
     settings.pause = ui->pauseSpin->value();
     return settings;
@@ -58,6 +59,7 @@ void VoiceSettingsWidget::setSettings(const VoiceSettings& settings)
     m_speaker = settings.speaker;
     updateSpeakers();
     ui->speedSpin->setValue(qRound(settings.speed * 100));
+    ui->pitchSpin->setValue(settings.pitch);
     ui->variationSpin->setValue(qRound(settings.variation * 100));
     ui->pauseSpin->setValue(settings.pause);
 }

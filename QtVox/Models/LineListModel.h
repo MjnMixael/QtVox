@@ -34,6 +34,8 @@ public:
     void setFolder(const QList<int>& rows, const QString& folder);
     // The key is for generated speech; see Line::speechKey
     void setAudio(int row, const QString& path, const QString& speechKey = QString());
+    // The same audio in another place
+    void moveAudio(const QHash<QString, QString>& paths);
     void setSpeech(int row, const QString& spokenText, const std::optional<VoiceSettings>& voice);
     void applySpeech(const SpeechResult& result);
     // The audio is right for the current text after all

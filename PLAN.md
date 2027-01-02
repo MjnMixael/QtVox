@@ -89,7 +89,7 @@ For actor recordings, drop a folder of takes on an imported script and pair them
 - **Preset:** a complete, named treatment. An ordered list of stages, each with its settings and an on/off switch: trim, EQ, distortion, pitch shift, ring modulation, static layer, normalize, intro and outro clips.
 - Presets shipped: Terran Radio, Terran Standard, Vasudan Radio, Vasudan Standard, all matching BtA. Built-ins are read-only; duplicate one to change it.
 - **Species profile:** a name, its Radio and Standard presets, whether it has an alien track, its snippet packs, auto-placement settings, and TTS voice. Mods can add their own species.
-- **Project:** the lines, profiles, script template, assignment rules, pronunciation list, output folder, and export format. Saved as one JSON file that a team can share, with relative paths.
+- **Project:** the lines, copies of the profiles they use, script template, assignment rules, pronunciation list, output folder, and export format. Saved as one JSON file that a team can share, with relative paths.
 - Presets and profiles import and export as files.
 - Preset editor with live preview and an A/B switch against the unprocessed line.
 - Export options: OGG quality, WAV, sample rate, subfolder rules.
@@ -245,16 +245,20 @@ Proposed to match QtVP: Qt 6.8.3, CMake, C++17, GPL v3, Windows and Linux, `.ui`
 - Phase 5 is done on Windows but the user has not tried it, and nothing has been checked by ear. `Alien` in `QtVoxCore` has `SnippetPack` and `AutoPlace`. `LineRender` turns a line into finished audio for both preview and export, and fills an empty alien track. `SnippetEditor` and `TimelineView` are the editor.
 - An alien track is filled the first time its line is previewed or exported. New audio clears it unless it was edited by hand. A species has a track if its profile has a snippet folder.
 - `QtVoxCheck --export <project>` exports a whole project and prints the placements it made.
-- Phase 6 runs with the real Piper library on Windows, checked with six voices, folders with accents and Japanese names, and a damaged voice. Left: the user picks a voice by ear.
+- Phase 6 runs with the real Piper library on Windows, checked with six voices, folders with accents and Japanese names, and a damaged voice.
+- Pitch is part of the voice settings. Piper has no pitch control, so it speaks faster or slower and the result is resampled back to the right length.
+- `Voices/recommended.json` lists seven voices with their licenses, pinned to one revision of the Piper voices, so Tools > Voices has something to show before the full list is fetched. The first, `en_US-ryan-medium`, is the user's pick for Vasudan by ear. Its license is non-commercial (CC BY-NC-SA 4.0), which the list and the offer both say. The first is offered when QtVox first runs without a voice. Every voice has a published sample of about 90 KB, which can be played before downloading, plain or through an effect.
 - `QtVoxCheck --speak <project> <voices folder>` speaks and exports a whole project. `QTVOX_TEST_VOICES` points the tests at real voices.
-- `Speech` in `QtVoxCore` has `SpokenText` (cleanup and pronunciations), `PiperEngine`, `VoiceLibrary` (installed voices and the download list), and `LineSpeech` (plans and generates lines). Speech goes in a `speech` folder beside the project, and a file that is not the line's own speech is never overwritten.
+- `Speech` in `QtVoxCore` has `SpokenText` (cleanup and pronunciations), `PiperEngine`, `VoiceLibrary` (installed voices and the download list), and `LineSpeech` (plans and generates lines). Speech goes in a `speech` folder beside the project, or in a temporary folder until the project is first saved, and a file that is not the line's own speech is never overwritten.
 - A generated line stores a key of its words and voice, which is how "speech out of date" is found. Speech is set to -23.5 dB, the middle of the raw takes (less if it would peak over -1 dB), because the radio distortion depends on level.
 - Cleanup was run on the text of all 5,791 real mission lines; 291 had something to flag.
-- Phase 7 is done on Windows but the user has not tried it. A project's presets and species are in `SoundSetup`; `Project::soundFor` looks up everything for one line as a `LineSound`, which is what render and export jobs carry.
-- Species name their presets. A project saves its own presets, and only species that differ from the built-in ones. Terran and Vasudan can be changed and restored, but not renamed or removed.
+- Phase 7 is done on Windows but the user has not tried it. Presets and species are in `SoundSetup`; `Project::soundFor` looks up everything for one line as a `LineSound`, which is what render and export jobs carry.
+- Species and presets belong to the app, not a project: `SoundLibrary` keeps them in `sounds.json` in the app data folder. A project file carries a copy of what its lines use. On opening, species the library lacks are added, and otherwise the library's are used. Projects from before the library (no `usesLibrary`) had their own: those become the library's if it had none, or are added under another name.
+- New projects start with the voices and pronunciations last chosen in any project.
+- Species name their presets. Only species that differ from the built-in ones are saved. Terran and Vasudan can be changed and restored, but not renamed or removed.
 - The static layer is the "Background sound" stage: any file, looped. `Static.wav` does not ship, because only the beeps and snippets were confirmed for redistribution.
-- `SoundBundle` writes `.qtvoxspecies` and `.qtvoxpreset` files (one CBOR format) with the audio inside. Importing never replaces anything, unpacks into `sounds` beside the project, and refuses names that lead elsewhere or are not audio.
-- A species' snippet choices are saved in the project. `pack.json` in a pack folder is read but never written.
+- `SoundBundle` writes `.qtvoxspecies` and `.qtvoxpreset` files (one CBOR format) with the audio inside. Importing never replaces anything, unpacks into `sounds` in the app data folder, and refuses names that lead elsewhere or are not audio.
+- A species' snippet choices are saved with it. `pack.json` in a pack folder is read but never written.
 - A snippet file replaced by one of the same name does not mark lines as changed since export; replaced beeps do.
 - Phase 8 has started. Exports can use 22050, 44100, or 48000 Hz, and can be sorted into the game's voice folders. Each line has a folder, from its script section or the folder its audio came from. Messages go to `special`, because a script does not say which are persona lines.
 - The release workflow ran on December 28, 2026 without publishing, and both systems built and packaged. Since then it also runs the tests with two real voices, and runs `QtVox --check` on the finished packages, which reports missing speech or playback. All of it passes. Playing sound is not tested there, because the Linux machine has no audio device.
@@ -274,7 +278,6 @@ Proposed to match QtVP: Qt 6.8.3, CMake, C++17, GPL v3, Windows and Linux, `.ui`
 ## Open questions
 
 - The English effect in Vasudan Radio, by ear. Also whether the default timing sounds right.
-- Which Piper voice sounds best.
 
 ## Working conventions
 

@@ -27,8 +27,17 @@ struct VoiceOffer {
     int speakers = 1;
     QList<File> files;      // The model comes last, so a voice only appears once complete
     QString cardUrl;        // Where it came from and its license
+    QString sampleUrl;      // A short MP3
 
     qint64 size() const;
+};
+
+struct RecommendedVoice {
+    VoiceOffer offer;
+    QString note;
+    QByteArray card;
+
+    QString license() const;
 };
 
 namespace VoiceLibrary {
@@ -44,5 +53,7 @@ QString cardPath(const QString& name);
 QString catalogUrl();
 // Reads the Piper voice list; empty if it is not one
 QList<VoiceOffer> readCatalog(const QByteArray& json);
+// Comes with QtVox, best first
+const QList<RecommendedVoice>& recommended();
 
 } // namespace VoiceLibrary

@@ -20,14 +20,14 @@ enum SnippetColumn { NameColumn, LengthColumn, VolumeColumn };
 
 } // namespace
 
-SpeciesDialog::SpeciesDialog(const SoundSetup& setup, const QSet<QString>& inUse, const QString& projectFolder,
+SpeciesDialog::SpeciesDialog(const SoundSetup& setup, const QSet<QString>& inUse, const QString& folder,
     QWidget* parent)
     : QDialog(parent)
     , ui(new Ui::SpeciesDialog)
     , m_setup(setup)
     , m_originalNames(setup.speciesNames())
     , m_inUse(inUse)
-    , m_projectFolder(projectFolder)
+    , m_folder(folder)
 {
     ui->setupUi(this);
     ui->splitter->setSizes({ 220, 600 });
@@ -341,7 +341,7 @@ bool SpeciesDialog::importFile(const QString& path)
 {
     SoundBundle::Imported imported;
     QString error;
-    if (!SoundBundle::import(path, m_projectFolder, m_setup, imported, &error)) {
+    if (!SoundBundle::import(path, m_folder, m_setup, imported, &error)) {
         QMessageBox::warning(this, tr("Import"), error);
         return false;
     }

@@ -89,6 +89,38 @@
     </widget>
    </item>
    <item row="3" column="0">
+    <widget class="QLabel" name="pitchLabel">
+     <property name="text">
+      <string>Pi&amp;tch:</string>
+     </property>
+     <property name="buddy">
+      <cstring>pitchSpin</cstring>
+     </property>
+    </widget>
+   </item>
+   <item row="3" column="1">
+    <widget class="QDoubleSpinBox" name="pitchSpin">
+     <property name="toolTip">
+      <string>Lower is deeper. The speed stays the same.</string>
+     </property>
+     <property name="suffix">
+      <string> semitones</string>
+     </property>
+     <property name="decimals">
+      <number>1</number>
+     </property>
+     <property name="minimum">
+      <double>-12</double>
+     </property>
+     <property name="maximum">
+      <double>12</double>
+     </property>
+     <property name="singleStep">
+      <double>0.5</double>
+     </property>
+    </widget>
+   </item>
+   <item row="4" column="0">
     <widget class="QLabel" name="variationLabel">
      <property name="text">
       <string>Va&amp;riation:</string>
@@ -98,7 +130,7 @@
      </property>
     </widget>
    </item>
-   <item row="3" column="1">
+   <item row="4" column="1">
     <widget class="QSpinBox" name="variationSpin">
      <property name="toolTip">
       <string>How much each take differs. Lower is steadier and flatter.</string>
@@ -117,7 +149,7 @@
      </property>
     </widget>
    </item>
-   <item row="4" column="0">
+   <item row="5" column="0">
     <widget class="QLabel" name="pauseLabel">
      <property name="text">
       <string>&amp;Pause:</string>
@@ -127,7 +159,7 @@
      </property>
     </widget>
    </item>
-   <item row="4" column="1">
+   <item row="5" column="1">
     <widget class="QDoubleSpinBox" name="pauseSpin">
      <property name="toolTip">
       <string>Between sentences</string>
@@ -146,7 +178,7 @@
      </property>
     </widget>
    </item>
-   <item row="5" column="1">
+   <item row="6" column="1">
     <layout class="QHBoxLayout" name="hearRow">
      <item>
       <widget class="QPushButton" name="hearButton">

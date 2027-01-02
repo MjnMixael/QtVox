@@ -1,0 +1,222 @@
+{
+    "revision": "8d2c956a41f53fda9e69322732b123196795ab29",
+    "voices": [
+        {
+            "name": "en_US-ryan-medium",
+            "note": "American man. First choice for Vasudan lines. Non-commercial use only.",
+            "card": "# Model card for ryan (medium)\n\n* Language: en_US (English, United States)\n* Speakers: 1\n* Quality: medium\n* Samplerate: 22,050Hz\n\n## Dataset\n\n* URL: https://www.kaggle.com/datasets/roholazandie/ryanspeech\n* License: CC BY-NC-SA 4.0\n\n## Training\n\nFinetuned from the rdh base model (medium quality; nl_BE, one Flemish speaker, CC0), with MRD and SDP.\n\nDefault inference settings are noise_scale 0.5 and noise_w 0.333.\n\nRequires Piper 1.5 or higher.\n",
+            "entry": {
+                "language": {
+                    "code": "en_US",
+                    "family": "en",
+                    "region": "US",
+                    "name_native": "English",
+                    "name_english": "English",
+                    "country_english": "United States"
+                },
+                "quality": "medium",
+                "num_speakers": 1,
+                "files": {
+                    "en/en_US/ryan/medium/en_US-ryan-medium.onnx": {
+                        "size_bytes": 63221984,
+                        "md5_digest": "6431a4a167687c60044d9768a47befa3"
+                    },
+                    "en/en_US/ryan/medium/en_US-ryan-medium.onnx.json": {
+                        "size_bytes": 6382,
+                        "md5_digest": "d419c3b6ca92515179541f9e6facc266"
+                    },
+                    "en/en_US/ryan/medium/MODEL_CARD": {
+                        "size_bytes": 448,
+                        "md5_digest": "435b713f3784f539934993dc9abf6f27"
+                    }
+                }
+            }
+        },
+        {
+            "name": "en_GB-northern_english_male-medium",
+            "note": "British man",
+            "card": "# Model card for northern_english_male (medium)\n\n* Language: en_GB (English, Great Britain)\n* Speakers: 1\n* Quality: medium\n* Samplerate: 22,050Hz\n\n## Dataset\n\n* URL: http://www.openslr.org/83/\n* License: CC-BY-SA 4.0 International\n\n## Training\n\nFinetuned from the rdh base model (medium quality; nl_BE, one Flemish speaker, CC0), with MRD and SDP.\n\nDefault inference settings are noise_scale 0.5 and noise_w 0.333.\n\nRequires Piper 1.5 or higher.\n",
+            "entry": {
+                "language": {
+                    "code": "en_GB",
+                    "family": "en",
+                    "region": "GB",
+                    "name_native": "English",
+                    "name_english": "English",
+                    "country_english": "Great Britain"
+                },
+                "quality": "medium",
+                "num_speakers": 1,
+                "files": {
+                    "en/en_GB/northern_english_male/medium/en_GB-northern_english_male-medium.onnx": {
+                        "size_bytes": 63221984,
+                        "md5_digest": "5152be2967f911533402a4e24e85e9c4"
+                    },
+                    "en/en_GB/northern_english_male/medium/en_GB-northern_english_male-medium.onnx.json": {
+                        "size_bytes": 6267,
+                        "md5_digest": "470972d40802786926ab59a65caab3ee"
+                    },
+                    "en/en_GB/northern_english_male/medium/MODEL_CARD": {
+                        "size_bytes": 447,
+                        "md5_digest": "7a04603bd24ce0c110d9ca118041f9c1"
+                    }
+                }
+            }
+        },
+        {
+            "name": "en_US-norman-medium",
+            "note": "American man",
+            "card": "# Model card for norman (medium)\n\n* Language: en_US (English, United States)\n* Speakers: 1\n* Quality: medium\n* Samplerate: 22,050Hz\n\n## Dataset\n\n* URL: https://librivox.org\n* License: public domain\n\n## Training\n\nSee: https://brycebeattie.com/files/tts/\n\nUS English male voice. Single Speaker. Trained from scratch on medium quality settings for 1200 epochs. I put together the dataset, which ended up with about 15.5 hours of recordings. All recordings came from LibriVox.org. I forgot to save the ckpt file on this one, sorry.\n",
+            "entry": {
+                "language": {
+                    "code": "en_US",
+                    "family": "en",
+                    "region": "US",
+                    "name_native": "English",
+                    "name_english": "English",
+                    "country_english": "United States"
+                },
+                "quality": "medium",
+                "num_speakers": 1,
+                "files": {
+                    "en/en_US/norman/medium/en_US-norman-medium.onnx": {
+                        "size_bytes": 63531379,
+                        "md5_digest": "829cea515dc724d694b83b71e8083f9f"
+                    },
+                    "en/en_US/norman/medium/en_US-norman-medium.onnx.json": {
+                        "size_bytes": 4968,
+                        "md5_digest": "975830d6f230f6eccf657d265de99eba"
+                    },
+                    "en/en_US/norman/medium/MODEL_CARD": {
+                        "size_bytes": 528,
+                        "md5_digest": "c34f20bbc4918681ad7a070a8321f2fa"
+                    }
+                }
+            }
+        },
+        {
+            "name": "en_US-joe-medium",
+            "note": "American man",
+            "card": "# Model card for joe (medium)\n\n* Language: en_US (English, United States)\n* Speakers: 1\n* Quality: medium\n* Samplerate: 22,050Hz\n\n## Dataset\n\n* URL: https://github.com/OHF-Voice/voice-datasets\n* License: CC0\n\n## Training\n\nFinetuned from the rdh base model (medium quality; nl_BE, one Flemish speaker, CC0), with MRD and SDP.\n\nDefault inference settings are noise_scale 0.5 and noise_w 0.333.\n\nRequires Piper 1.5 or higher.\n",
+            "entry": {
+                "language": {
+                    "code": "en_US",
+                    "family": "en",
+                    "region": "US",
+                    "name_native": "English",
+                    "name_english": "English",
+                    "country_english": "United States"
+                },
+                "quality": "medium",
+                "num_speakers": 1,
+                "files": {
+                    "en/en_US/joe/medium/en_US-joe-medium.onnx": {
+                        "size_bytes": 63221984,
+                        "md5_digest": "8dd388e2a102cbde27ca3fba4e78f488"
+                    },
+                    "en/en_US/joe/medium/en_US-joe-medium.onnx.json": {
+                        "size_bytes": 6284,
+                        "md5_digest": "52d70146e7b2340ff5fee410f2dc9041"
+                    },
+                    "en/en_US/joe/medium/MODEL_CARD": {
+                        "size_bytes": 423,
+                        "md5_digest": "6b74715035811ff52524e22559e68f55"
+                    }
+                }
+            }
+        },
+        {
+            "name": "en_GB-alba-medium",
+            "note": "Scottish woman",
+            "card": "# Model card for alba (medium)\n\n* Language: en_GB (English, Great Britain)\n* Speakers: 1\n* Quality: medium\n* Samplerate: 22,050Hz\n\n## Dataset\n\n* URL: https://datashare.ed.ac.uk/handle/10283/3270\n* License: https://creativecommons.org/licenses/by/4.0/\n\n## Training\n\nFinetuned from the U.S. English hifi_tts_92 base model (medium quality; the voice of Cori Samuel, Hi-Fi TTS reader 92), with MRD and SDP.\n\nDefault inference settings are noise_scale 0.5 and noise_w 0.333.\n\nRequires Piper 1.5 or higher.\n",
+            "entry": {
+                "language": {
+                    "code": "en_GB",
+                    "family": "en",
+                    "region": "GB",
+                    "name_native": "English",
+                    "name_english": "English",
+                    "country_english": "Great Britain"
+                },
+                "quality": "medium",
+                "num_speakers": 1,
+                "files": {
+                    "en/en_GB/alba/medium/en_GB-alba-medium.onnx": {
+                        "size_bytes": 63221984,
+                        "md5_digest": "b802b4229cf62bb98d53a617dfd8fd4c"
+                    },
+                    "en/en_GB/alba/medium/en_GB-alba-medium.onnx.json": {
+                        "size_bytes": 6295,
+                        "md5_digest": "10d5edf2d4fea5090f54f6822f6d3087"
+                    },
+                    "en/en_GB/alba/medium/MODEL_CARD": {
+                        "size_bytes": 501,
+                        "md5_digest": "9046b7ee381d2919323332838c01136c"
+                    }
+                }
+            }
+        },
+        {
+            "name": "en_GB-cori-high",
+            "note": "British woman",
+            "card": "# Model card for cori (high)\n\n* Language: en_GB (English, Great Britain)\n* Speakers: 1\n* Quality: high\n* Samplerate: 22,050Hz\n\n## Dataset\n\n* URL: https://librivox.org\n* License: public domain\n\n## Training\n\nSee: https://brycebeattie.com/files/tts/\n\nUK English female voice. Single Speaker. Trained from scratch on high quality settings for 500 epochs. I put together the dataset, which ended up with about 24 hours of recordings. All recordings came from LibriVox.org.\n",
+            "entry": {
+                "language": {
+                    "code": "en_GB",
+                    "family": "en",
+                    "region": "GB",
+                    "name_native": "English",
+                    "name_english": "English",
+                    "country_english": "Great Britain"
+                },
+                "quality": "high",
+                "num_speakers": 1,
+                "files": {
+                    "en/en_GB/cori/high/en_GB-cori-high.onnx": {
+                        "size_bytes": 114219352,
+                        "md5_digest": "3474a80133d9a03e6870d2ac42c18806"
+                    },
+                    "en/en_GB/cori/high/en_GB-cori-high.onnx.json": {
+                        "size_bytes": 4963,
+                        "md5_digest": "0f7d42e77a99193006aa34a34442f5e0"
+                    },
+                    "en/en_GB/cori/high/MODEL_CARD": {
+                        "size_bytes": 468,
+                        "md5_digest": "12db31ecedf1d6458a215d3012339a20"
+                    }
+                }
+            }
+        },
+        {
+            "name": "en_US-kristin-medium",
+            "note": "American woman",
+            "card": "# Model card for kristin (medium)\n\n* Language: en_US(English, United States)\n* Speakers: 1\n* Quality: medium\n* Samplerate: 22,050Hz\n\n## Dataset\n\n* URL: https://librivox.org\n* License: public domain\n\n## Training\n\nSee: https://brycebeattie.com/files/tts/\n\nUS English female voice. Single Speaker. Trained from scratch on medium quality settings for 2000 epochs. I put together the dataset, which ended up with about 11.5 hours of recordings. All recordings came from LibriVox.org.\n",
+            "entry": {
+                "language": {
+                    "code": "en_US",
+                    "family": "en",
+                    "region": "US",
+                    "name_native": "English",
+                    "name_english": "English",
+                    "country_english": "United States"
+                },
+                "quality": "medium",
+                "num_speakers": 1,
+                "files": {
+                    "en/en_US/kristin/medium/en_US-kristin-medium.onnx": {
+                        "size_bytes": 63531379,
+                        "md5_digest": "5fed42d2296baca042e2bf74785db725"
+                    },
+                    "en/en_US/kristin/medium/en_US-kristin-medium.onnx.json": {
+                        "size_bytes": 4968,
+                        "md5_digest": "70bc97d350c796c64ea5e4d08241afac"
+                    },
+                    "en/en_US/kristin/medium/MODEL_CARD": {
+                        "size_bytes": 479,
+                        "md5_digest": "9bfb8192299b34cddf76455f04cb8cd2"
+                    }
+                }
+            }
+        }
+    ]
+}

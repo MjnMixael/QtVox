@@ -12,6 +12,8 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QHeaderView>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QMediaPlayer>
 #include <QMenu>
 #include <QMessageBox>
@@ -21,6 +23,7 @@
 #include <QSettings>
 #include <QShortcut>
 #include <QStyle>
+#include <QTemporaryDir>
 #include <QTimer>
 #include <QUndoStack>
 #include <QUrl>
@@ -33,6 +36,7 @@
 #include "Audio/AudioFile.h"
 #include "Models/ImportModel.h"
 #include "Models/LineListModel.h"
+#include "Project/SoundLibrary.h"
 #include "Widgets/ChoiceDelegate.h"
 #include "Widgets/SnippetEditor.h"
 #include "Windows/ImportDialog.h"
@@ -125,6 +129,30 @@ QStringList localPaths(const QMimeData* mime)
     return paths;
 }
 
+QJsonObject soundsJson(const SoundSetup& sounds)
+{
+    QJsonObject json;
+    sounds.save(json, QDir(SoundLibrary::folder()));
+    return json;
+}
+
+// Voices and pronunciations last chosen, which new projects start with
+void rememberSpeech(const SpeechSettings& speech)
+{
+    QSettings().setValue("speech/lastSettings", QJsonDocument(speech.toJson()).toJson(QJsonDocument::Compact));
+}
+
+Project emptyProject(const SoundSetup& library)
+{
+    Project project;
+    project.sounds = library;
+    project.usesLibrary = true;
+    const QByteArray speech = QSettings().value("speech/lastSettings").toByteArray();
+    if (!speech.isEmpty())
+        project.speech = SpeechSettings::fromJson(QJsonDocument::fromJson(speech).object());
+    return project;
+}
+
 } // namespace
 
 MainWindow::MainWindow(QWidget* parent)
@@ -157,13 +185,19 @@ MainWindow::MainWindow(QWidget* parent)
     setupConnections();
     restoreLayout();
     updateRecentMenu();
+    QString warning;
+    m_project = emptyProject(SoundLibrary::load(&warning));
     projectReplaced(QString());
+    if (!warning.isEmpty())
+        QTimer::singleShot(0, this, [this, warning] { QMessageBox::warning(this, tr("Species and Presets"), warning); });
 
     statusBar()->showMessage(tr("Ready"));
 }
 
 MainWindow::~MainWindow()
 {
+    // Closes an open editor, which would otherwise write to the project after it is gone
+    ui->lineTable->setModel(nullptr);
     if (m_exportCancel)
         *m_exportCancel = true;
     m_exportWatcher.waitForFinished();
@@ -179,14 +213,30 @@ void MainWindow::openProject(const QString& path)
     if (!maybeSave())
         return;
     QString error;
-    if (!m_project.load(path, &error)) {
+    Project project;
+    if (!project.load(path, &error)) {
         removeRecentFile(path);
         QMessageBox::warning(this, tr("Open Project"), error);
         return;
     }
+    SoundSetup library = SoundLibrary::load();
+    const QJsonObject before = soundsJson(library);
+    const SoundLibrary::Adopted adopted = SoundLibrary::adopt(project, library);
+    if (soundsJson(library) != before)
+        SoundLibrary::save(library, &error);
+    m_project = project;
     projectReplaced(path);
     addRecentFile(path);
-    statusBar()->showMessage(tr("Opened %n line(s)", nullptr, int(m_project.lines.size())));
+    QString message = tr("Opened %n line(s)", nullptr, int(m_project.lines.size()));
+    if (!adopted.added.isEmpty())
+        message += tr(". Added species: %1").arg(adopted.added.join(", "));
+    statusBar()->showMessage(message);
+    if (!error.isEmpty())
+        QMessageBox::warning(this, tr("Open Project"), error);
+    if (!adopted.missing.isEmpty())
+        QMessageBox::warning(this, tr("Open Project"),
+            tr("This project uses species whose sound files are not on this computer: %1.\n\nAsk for their species files, "
+               "and import them in Tools > Species.").arg(adopted.missing.join(", ")));
 }
 
 void MainWindow::addAudioFiles(const QStringList& paths)
@@ -315,14 +365,17 @@ void MainWindow::generateSpeech(const QList<int>& rows, LineSpeech::Existing exi
         QMessageBox::warning(this, tr("Generate Speech"), problem);
         return;
     }
-    // The files go beside the project, so it needs a place first
-    if (m_projectPath.isEmpty()) {
-        const auto answer = QMessageBox::information(this, tr("Generate Speech"),
-            tr("Save the project first. The speech is kept in a folder beside it."), QMessageBox::Save | QMessageBox::Cancel);
-        if (answer != QMessageBox::Save || !saveAs())
+    if (m_projectPath.isEmpty() && !m_draftSpeech) {
+        m_draftSpeech = std::make_unique<QTemporaryDir>(QDir::temp().filePath("QtVox-XXXXXX"));
+        if (!m_draftSpeech->isValid()) {
+            QMessageBox::warning(this, tr("Generate Speech"),
+                tr("Cannot create a temporary folder: %1").arg(m_draftSpeech->errorString()));
+            m_draftSpeech.reset();
             return;
+        }
     }
-    const QString folder = QFileInfo(m_projectPath).absoluteDir().filePath("speech");
+    const QString folder = m_projectPath.isEmpty() ? m_draftSpeech->path()
+                                                   : QFileInfo(m_projectPath).absoluteDir().filePath("speech");
     const LineSpeech::Plan plan = LineSpeech::plan(m_project, rows, folder, existing);
     m_speechErrors.clear();
     m_spoken = 0;
@@ -463,7 +516,7 @@ void MainWindow::setupConnections()
     connect(ui->actionSpeechSettings, &QAction::triggered, this, &MainWindow::onSpeechSettings);
     connect(ui->actionSpecies, &QAction::triggered, this, &MainWindow::onSpecies);
     connect(ui->actionPresets, &QAction::triggered, this, &MainWindow::onPresets);
-    connect(ui->actionVoices, &QAction::triggered, this, [this] { VoicesDialog(this).exec(); });
+    connect(ui->actionVoices, &QAction::triggered, this, [this] { openVoices(); });
     connect(ui->actionImport, &QAction::triggered, this, &MainWindow::onImport);
     connect(ui->actionMatch, &QAction::triggered, this, &MainWindow::onMatch);
     connect(ui->actionRadio, &QAction::triggered, this,
@@ -614,7 +667,7 @@ void MainWindow::newProject()
 {
     if (!maybeSave())
         return;
-    m_project = Project();
+    m_project = emptyProject(SoundLibrary::load());
     projectReplaced(QString());
 }
 
@@ -645,9 +698,32 @@ bool MainWindow::saveAs()
 bool MainWindow::saveTo(const QString& path)
 {
     QString error;
+    QHash<QString, QString> moved;
+    const bool previewCurrent = previewSource() == m_previewSource;
+    if (m_draftSpeech) {
+        m_previewWatcher.waitForFinished();     // It may be reading one of the files
+        if (!LineSpeech::copyAudio(m_project, m_draftSpeech->path(), QFileInfo(path).absoluteDir().filePath("speech"),
+                moved, &error)) {
+            QMessageBox::warning(this, tr("Save Project"), error);
+            return false;
+        }
+        m_model->moveAudio(moved);
+    }
     if (!m_project.save(path, &error)) {
+        QHash<QString, QString> back;
+        for (auto it = moved.constBegin(); it != moved.constEnd(); ++it) {
+            back.insert(it.value(), it.key());
+            QFile::remove(it.value());
+        }
+        m_model->moveAudio(back);
         QMessageBox::warning(this, tr("Save Project"), error);
         return false;
+    }
+    m_draftSpeech.reset();
+    // The same sound from another place
+    if (!moved.isEmpty() && previewCurrent) {
+        m_previewSource = previewSource();
+        m_previewVoice = previewSource(false);
     }
     m_projectPath = path;
     updateTitle();
@@ -661,8 +737,12 @@ bool MainWindow::maybeSave()
 {
     if (!isWindowModified())
         return true;
-    const auto answer = QMessageBox::question(this, tr("Unsaved Changes"), tr("Save the changes to this project?"),
-        QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Save);
+    QMessageBox box(QMessageBox::Question, tr("Unsaved Changes"), tr("Save the changes to this project?"),
+        QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, this);
+    box.setDefaultButton(QMessageBox::Save);
+    if (m_draftSpeech)
+        box.setInformativeText(tr("The speech generated for it will be deleted if you do not."));
+    const int answer = box.exec();
     if (answer == QMessageBox::Save)
         return save();
     return answer == QMessageBox::Discard;
@@ -670,6 +750,8 @@ bool MainWindow::maybeSave()
 
 void MainWindow::projectReplaced(const QString& path)
 {
+    m_previewWatcher.waitForFinished();
+    m_draftSpeech.reset();
     m_projectPath = path;
     m_undo->clear();
     m_model->setProject(&m_project);
@@ -926,6 +1008,7 @@ void MainWindow::onSpeechSettings()
     connect(&dialog, &SpeechSettingsDialog::auditionRequested, this, &MainWindow::audition);
     if (dialog.exec() == QDialog::Accepted) {
         m_project.speech = dialog.settings();
+        rememberSpeech(m_project.speech);
         setModified(true);
         m_model->refreshStatus();
         updateActions();
@@ -933,35 +1016,90 @@ void MainWindow::onSpeechSettings()
     unloadPlayer();
 }
 
+void MainWindow::openVoices(const QString& download)
+{
+    VoicesDialog dialog(this);
+    if (!download.isEmpty())
+        QTimer::singleShot(0, &dialog, [&dialog, download] { dialog.startDownload(download); });
+    dialog.exec();
+    if (dialog.downloaded().isEmpty())
+        return;
+    // Ready to generate without another trip to the settings
+    bool changed = false;
+    for (const QString& species : m_project.sounds.speciesNames()) {
+        VoiceSettings& voice = m_project.speech.voices[species];
+        if (voice.voice.isEmpty()) {
+            voice.voice = dialog.downloaded().first();
+            changed = true;
+        }
+    }
+    if (!changed)
+        return;
+    rememberSpeech(m_project.speech);
+    if (!m_project.lines.empty())
+        setModified(true);
+    m_model->refreshStatus();
+    statusBar()->showMessage(tr("Species without a voice now use %1. Change it in Tools > Speech Settings.")
+        .arg(dialog.downloaded().first()));
+}
+
+void MainWindow::offerVoice()
+{
+    QSettings settings;
+    const QList<RecommendedVoice> voices = VoiceLibrary::recommended();
+    if (settings.value("speech/voiceOffered").toBool() || voices.isEmpty() || !VoiceLibrary::installed().isEmpty()
+        || !SpeechEngine::current().problem().isEmpty())
+        return;
+    settings.setValue("speech/voiceOffered", true);
+    const RecommendedVoice& first = voices.first();
+    QMessageBox box(QMessageBox::Question, tr("Voices"),
+        tr("QtVox can read lines aloud, but it needs a voice first. Download the recommended one?"), QMessageBox::NoButton, this);
+    box.setInformativeText(tr("%1\n%2\n%3 MB from huggingface.co. License: %4\n\nYou can also do this later in Tools > Voices.")
+        .arg(first.offer.name, first.note).arg(double(first.offer.size()) / 1e6, 0, 'f', 0).arg(first.license()));
+    const auto* download = box.addButton(tr("&Download"), QMessageBox::AcceptRole);
+    const auto* listen = box.addButton(tr("&Listen to Voices..."), QMessageBox::ActionRole);
+    box.setEscapeButton(box.addButton(tr("&Not Now"), QMessageBox::RejectRole));
+    box.exec();
+    if (box.clickedButton() == download)
+        openVoices(first.offer.name);
+    else if (box.clickedButton() == listen)
+        openVoices();
+}
+
 void MainWindow::onSpecies()
 {
+    reloadSounds();
     QSet<QString> inUse;
     for (const Line& line : m_project.lines)
         inUse.insert(line.species);
-    SpeciesDialog dialog(m_project.sounds, inUse,
-        m_projectPath.isEmpty() ? QString() : QFileInfo(m_projectPath).absolutePath(), this);
+    SpeciesDialog dialog(m_project.sounds, inUse, SoundLibrary::folder(), this);
     connect(&dialog, &SpeciesDialog::auditionRequested, this, &MainWindow::audition);
-    if (dialog.exec() == QDialog::Accepted) {
+    if (dialog.exec() == QDialog::Accepted && soundsChanged(dialog.setup())) {
         const QHash<QString, QString> renamed = dialog.renamed();
         QMap<QString, VoiceSettings> voices;
         for (auto it = m_project.speech.voices.begin(); it != m_project.speech.voices.end(); ++it)
             voices.insert(renamed.value(it.key(), it.key()), it.value());
-        m_project.speech.voices = voices;
-        m_project.sounds = dialog.setup();
+        if (m_project.speech.voices.keys() != voices.keys()) {
+            m_project.speech.voices = voices;
+            rememberSpeech(m_project.speech);
+            setModified(true);
+        }
         m_model->renameSpecies(renamed);
-        soundsChanged(dialog.setup());
+        m_model->refreshStatus();
+        updateActions();
+        updatePreview();
     }
     unloadPlayer();
 }
 
 void MainWindow::onPresets()
 {
+    reloadSounds();
     const QList<int> rows = selectedRows();
     std::optional<Line> line;
     if (rows.size() == 1)
         line = m_project.lines[size_t(rows.first())];
-    PresetsDialog dialog(m_project.sounds, line,
-        m_projectPath.isEmpty() ? QString() : QFileInfo(m_projectPath).absolutePath(), this);
+    PresetsDialog dialog(m_project.sounds, line, SoundLibrary::folder(), this);
     connect(&dialog, &PresetsDialog::auditionRequested, this, &MainWindow::audition);
     connect(&dialog, &PresetsDialog::stopRequested, this, &MainWindow::unloadPlayer);
     if (dialog.exec() == QDialog::Accepted)
@@ -969,14 +1107,37 @@ void MainWindow::onPresets()
     unloadPlayer();
 }
 
-void MainWindow::soundsChanged(const SoundSetup& sounds)
+void MainWindow::reloadSounds()
 {
+    const SoundSetup library = SoundLibrary::load();
+    if (soundsJson(library) == soundsJson(m_project.sounds))
+        return;
+    m_project.sounds = library;
+    ++m_soundRevision;
+    m_model->refreshStatus();
+    updatePreview();
+}
+
+bool MainWindow::soundsChanged(const SoundSetup& sounds)
+{
+    QString error;
+    if (!SoundLibrary::save(sounds, &error)) {
+        QMessageBox::warning(this, tr("Species and Presets"), error);
+        return false;
+    }
+    // The project only holds what its lines use
+    QSet<QString> used;
+    for (const Line& line : m_project.lines)
+        used.insert(line.species);
+    const bool affected = soundsJson(m_project.sounds.usedBy(used)) != soundsJson(sounds.usedBy(used));
     m_project.sounds = sounds;
     ++m_soundRevision;
-    setModified(true);
+    if (affected)
+        setModified(true);
     m_model->refreshStatus();
     updateActions();
     updatePreview();
+    return true;
 }
 
 void MainWindow::onExport(const QList<int>& rows)

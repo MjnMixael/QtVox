@@ -54,6 +54,7 @@ public:
     std::vector<Line> lines;
     ExportSettings exportSettings;
     SoundSetup sounds;
+    bool usesLibrary = false;   // Its species and presets are copies; see SoundLibrary
     SpeechSettings speech;
 
     // Leaves the project untouched on failure

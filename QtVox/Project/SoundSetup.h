@@ -2,6 +2,7 @@
 
 #include <QJsonObject>
 #include <QList>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 
@@ -53,9 +54,9 @@ struct LineSound {
     PlacementSettings placement;
 };
 
-// A project's presets and species. Starts with the built-in ones.
+// Presets and species. Starts with the built-in ones.
 struct SoundSetup {
-    QList<Preset> presets;          // The project's own; the built-in ones are not in here
+    QList<Preset> presets;          // The built-in ones are not in here
     QList<SpeciesProfile> species = builtInSpecies();
 
     static const QList<SpeciesProfile>& builtInSpecies();
@@ -72,6 +73,9 @@ struct SoundSetup {
     QStringList speciesNames() const;
     // Species that use a preset
     QStringList usersOf(const QString& preset) const;
+
+    // Only what these species need
+    SoundSetup usedBy(const QSet<QString>& names) const;
 
     // The name with a number after it if it is taken
     QString freePresetName(const QString& name) const;

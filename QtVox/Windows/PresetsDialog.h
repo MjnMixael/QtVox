@@ -11,14 +11,14 @@
 
 namespace Ui { class PresetsDialog; }
 
-// Edits the project's presets, and plays a line through the one selected
+// Edits presets, and plays a line through the one selected
 class PresetsDialog : public QDialog
 {
     Q_OBJECT
 
 public:
-    // The line is what the preview plays. Imported sounds go in the project folder.
-    PresetsDialog(const SoundSetup& setup, const std::optional<Line>& line, const QString& projectFolder,
+    // The line is what the preview plays. Imported sounds go in the folder.
+    PresetsDialog(const SoundSetup& setup, const std::optional<Line>& line, const QString& folder,
         QWidget* parent = nullptr);
     ~PresetsDialog() override;
 
@@ -61,7 +61,7 @@ private:
     Ui::PresetsDialog* ui;
     SoundSetup m_setup;
     std::optional<Line> m_line;
-    QString m_projectFolder;
+    QString m_folder;
     QStringList m_importedFolders;
 
     QTimer m_previewTimer;

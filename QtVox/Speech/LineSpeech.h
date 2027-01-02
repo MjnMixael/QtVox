@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QHash>
 #include <QList>
 #include <QString>
 
@@ -43,6 +44,14 @@ bool isNeeded(const Project& project, const Line& line);
 Plan plan(const Project& project, const QList<int>& rows, const QString& folder, Existing existing);
 
 SpeechResult run(const SpeechJob& job);
+
+// Copies the lines' audio in one folder to another without replacing anything, and gives
+// old paths with new ones. Leaves nothing behind on failure.
+bool copyAudio(const Project& project, const QString& from, const QString& to, QHash<QString, QString>& copies,
+    QString* error);
+
+// To the level the effects expect of a raw recording, or less if it would clip
+void setLevel(AudioBuffer& audio);
 
 // Speaks at the level the effects expect of a raw recording
 bool speak(const QString& text, const VoiceSettings& voice, AudioBuffer& audio, QString* error);

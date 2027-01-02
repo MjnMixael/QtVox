@@ -10,6 +10,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSaveFile>
+#include <QSet>
 
 #include <algorithm>
 #include <atomic>
@@ -71,6 +72,7 @@ bool Project::load(const QString& path, QString* error)
         loaded.exportSettings.sampleRate = rate;
     loaded.exportSettings.subfolders = exporting["subfolders"].toBool();
 
+    loaded.usesLibrary = json["usesLibrary"].toBool();
     if (!SoundSetup::load(json, base, loaded.sounds, error))
         return false;
     // Before species had their own
@@ -164,7 +166,15 @@ bool Project::save(const QString& path, QString* error) const
         { "lines", array },
     };
 
-    sounds.save(json, base);
+    if (usesLibrary) {
+        json["usesLibrary"] = true;
+        QSet<QString> used;
+        for (const Line& line : lines)
+            used.insert(line.species);
+        sounds.usedBy(used).save(json, base);
+    } else {
+        sounds.save(json, base);
+    }
 
     const QByteArray data = QJsonDocument(json).toJson();
     QSaveFile file(path);
